@@ -11,20 +11,29 @@ permissions:
 jobs:
   build:
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
     strategy:
       # One Python failing says nothing of the other.
       fail-fast: false
       matrix:
-        # 3.11 is the oldest Python pyproject.toml admits. The other is the newest released line and
-        # moves with each release.
-        python: ['3.11', '3.15']
+        include:
+          # The oldest Python pyproject.toml admits, 3.11.0, and the runner that offers it:
+          # actions/setup-python has no 3.11 before 3.11.15 for ubuntu-26.04. CPython 3.11.0 to
+          # 3.11.4 has a fault in re that a pattern may meet, which the newest patch lacks. The name
+          # of the job is the line, as main's protection asks.
+          - python: '3.11'
+            version: '3.11.0'
+            runner: ubuntu-24.04
+          # The newest released line, which moves with each release.
+          - python: '3.15'
+            version: '3.15'
+            runner: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ matrix.version }}
 
       # A dependency group needs pip 25.1 or later, which an older runner's Python may not carry.
       - name: Install the dev tools
