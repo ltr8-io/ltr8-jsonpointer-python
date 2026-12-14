@@ -1,0 +1,103 @@
+name: Release
+
+# Building publishes nothing: the upload waits for the owner's approval.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history: the tag's commit is looked for on main.
+          fetch-depth: 0
+
+      # 3.11 is the oldest Python pyproject.toml admits. No cache: a cache is written by other runs,
+      # and nothing they wrote goes into a release.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      # A tag is a name anyone with push access can give any commit: the version built is the one
+      # pyproject.toml states, from a commit that came through main.
+      - name: Refuse a tag that is not the version, or whose commit is not on main
+        run: |
+          version="$(python -c "
+          import tomllib
+          print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])
+          ")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME and pyproject.toml is version $version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not a commit of main"
+            exit 1
+          fi
+
+      # A dependency group needs pip 25.1 or later, which an older runner's Python may not carry.
+      - name: Install the dev tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group dev
+
+      - name: Lint
+        run: ruff check
+
+      - name: Format
+        run: ruff format --check
+
+      - name: Typecheck
+        run: mypy
+
+      # The suite is read by the tests and goes into nothing built: the sdist names what it ships.
+      - name: Fetch the conformance suite
+        run: scripts/fetch-suite.sh
+
+      - name: Test
+        run: pytest
+
+      - name: Build
+        run: python -m build
+
+      - name: Check the package metadata
+        run: twine check --strict dist/*
+
+      - name: Smoke test the built wheel
+        run: scripts/smoke.sh
+        env:
+          PYTHON: python
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Building and publishing are separate jobs so that the job holding the OIDC token runs nothing
+  # but the upload: no tool the build installs runs where the token could be taken.
+  publish:
+    needs: build
+    runs-on: ubuntu-26.04
+    # The job waits here until the owner approves the deployment. Approval is the one permanent
+    # step, and no workflow can take it. PyPI's trusted publisher names this environment, so no job
+    # outside it can upload.
+    environment:
+      name: pypi
+      url: https://pypi.org/p/ltr8-jsonpointer
+    permissions:
+      # PyPI takes this job's OIDC token as the identity of the project's trusted publisher, so no
+      # PyPI token is stored here or anywhere.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

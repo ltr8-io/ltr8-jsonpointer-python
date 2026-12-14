@@ -1,0 +1,82 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ltr8-jsonpointer"
+version = "0.0.0.dev0"
+description = "A strict reader and writer of JSON Pointer, RFC 6901, as text and as a URI fragment."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+keywords = ["json", "json-pointer", "jsonpointer", "rfc6901", "uri-fragment", "parser"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Topic :: Software Development :: Libraries",
+  "Typing :: Typed",
+  # PyPI refuses a package of this classifier. It goes in the change that sets the first version.
+  "Private :: Do Not Upload",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/ltr8-io/ltr8-jsonpointer-python#readme"
+Author = "https://litterat.io/"
+Repository = "https://github.com/ltr8-io/ltr8-jsonpointer-python"
+Issues = "https://github.com/ltr8-io/ltr8-jsonpointer/issues"
+
+[dependency-groups]
+# Exact, so that a tool's release breaks no build: a change moves a pin.
+dev = ["pytest==9.2.0", "ruff==0.17.6", "mypy==2.4.1", "build==1.6.1", "twine==7.0.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ltr8"]
+
+[tool.hatch.build.targets.sdist]
+# The tests ship, and with them the pin and scripts/fetch-suite.sh, which fetch the conformance
+# suite they read; the suite itself, .suite/, does not.
+include = [
+  "/src",
+  "/tests",
+  "/scripts",
+  "/SUITE_PIN",
+  "/LICENSE",
+  "/NOTICE",
+  "/README.md",
+  "/pyproject.toml",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF", "PL", "PT", "PIE", "RET", "TID"]
+ignore = [
+  "PLR2004", # the limits and the octets of UTF-8 are written as the standards write them
+]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+namespace_packages = true
+explicit_package_bases = true
+warn_unreachable = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true

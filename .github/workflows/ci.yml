@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-26.04
+    strategy:
+      # One Python failing says nothing of the other.
+      fail-fast: false
+      matrix:
+        # 3.11 is the oldest Python pyproject.toml admits. The other is the newest released line and
+        # moves with each release.
+        python: ['3.11', '3.15']
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      # A dependency group needs pip 25.1 or later, which an older runner's Python may not carry.
+      - name: Install the dev tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group dev
+
+      - name: Lint
+        run: ruff check
+
+      - name: Format
+        run: ruff format --check
+
+      - name: Typecheck
+        run: mypy
+
+      # The tests read the project's conformance suite at the hub commit SUITE_PIN names, which the
+      # script takes from GitHub.
+      - name: Fetch the conformance suite
+        run: scripts/fetch-suite.sh
+
+      - name: Test
+        run: pytest
+
+      - name: Build
+        run: python -m build
+
+      - name: Check the package metadata
+        run: twine check --strict dist/*
+
+      # Nothing else installs the wheel: a module or a licence file it leaves out is otherwise
+      # invisible until something depends on it.
+      - name: Smoke test the built wheel
+        run: scripts/smoke.sh
+        env:
+          PYTHON: python
