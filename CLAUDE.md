@@ -69,12 +69,12 @@ twine check --strict dist/*
 scripts/smoke.sh                     # installs the wheel into a fresh environment, imports it
 ```
 
-CI runs the job on Python 3.11, the oldest `pyproject.toml` admits, and on the newest released line,
-3.15. `3.11` there is the newest patch: the runner `ubuntu-26.04` is offered nothing older than
-3.11.15 by `actions/setup-python`, whose manifest is `actions/python-versions`, so CI cannot see a
-fault of CPython 3.11.0 to 3.11.4. Run the tests by hand on 3.11.4 before a change to a pattern. The
-tests make texts of 20 million characters. No test alone needs more than 0.25 GB, measured, and a
-run of all of them together about 0.3 GB.
+CI runs the job on Python 3.11.0, the oldest `pyproject.toml` admits, on `ubuntu-24.04`, since
+`actions/setup-python` has no 3.11 before 3.11.15 for `ubuntu-26.04`, and on the newest released
+line, 3.15, on `ubuntu-26.04`. The job is named `Python 3.11`, as `main`'s protection asks. CPython
+3.11.0 to 3.11.4 has a fault in `re` that a pattern may meet. The tests make texts of 20 million
+characters. No test alone needs more than 0.25 GB, measured, and a run of all of them together about
+0.3 GB.
 
 - The tests run against `src/`, with nothing installed. `scripts/smoke.sh` takes the one wheel in
   `dist/`, so `dist/` holds only what the build just left there.
@@ -169,7 +169,7 @@ broken.
   `(?:[a/]++|%[0-9A-F]{2})*+` read `%//` to its end. The pattern of a fragment writes the two
   digits out, and is held to a plain one over short texts on each Python
   (`test_host.py::test_the_possessive_pattern_of_a_fragment_stops_where_a_plain_one_does`). CI runs
-  the oldest 3.11 it can install.
+  3.11.0.
 - **A refusal of a fragment holds nothing of the text in its `__context__`**, for every reason
   (`test_refusals.py::test_a_refusal_of_every_reason_has_no_context_that_holds_the_text`).
 - **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
