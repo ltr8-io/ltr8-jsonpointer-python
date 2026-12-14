@@ -97,7 +97,7 @@ Everything is in `ltr8.jsonpointer`. The text is positional only, and each optio
 
 | Task                                                | Name                                                            |
 | --------------------------------------------------- | --------------------------------------------------------------- |
-| A pointer                                           | `JsonPointer(tokens=())`, of any iterable of `str` but a `str`  |
+| A pointer                                           | `JsonPointer(tokens=(), /)`, of any iterable of `str` but a `str` |
 | Its tokens, decoded                                 | `pointer.tokens`, a tuple of `str`                              |
 | Without its last token                              | `pointer.parent`, `None` for the pointer of no token            |
 | With one more token                                 | `pointer.child(token, /)`                                       |
@@ -114,6 +114,7 @@ Everything is in `ltr8.jsonpointer`. The text is positional only, and each optio
 | A text that is no pointer or fragment               | `JsonPointerSyntaxError`: `reason`, `index`                     |
 | A text of a length the options refuse               | `JsonPointerConstraintError`: `constraint`                      |
 | Either of them                                      | `JsonPointerError`, a `ValueError`                              |
+| A token to write that holds a lone surrogate        | a plain `ValueError`, from `JsonPointer(...)` and `child`       |
 | The types of those names, to annotate with          | `Reason`, `Constraint`                                          |
 
 A pointer is immutable, hashable, and equal to another of the same tokens, and it pickles. A parser
@@ -122,12 +123,12 @@ and share it between threads.
 
 ## Conformance to RFC 6901
 
-The library passes every case of the project's conformance suite, kept at the hub, at the commit its
-file `SUITE_PIN` names: 3,889 cases of 19 files. It runs 3,381 and skips 508, the cases of
-`octets`, a capability this port lacks, since it reads a `str` alone. It runs the 122 cases of a
-text that holds a lone surrogate, as a `str` can, and the 16 of a token to write that holds one.
-Each case is asked of the plain reads, of a parser made with its options or with none, of the read
-that answers `None`, of the one that answers whether, of a range of a larger text, and of the
+The library answers every case that it runs of the project's conformance suite, kept at the hub, at
+the commit its file `SUITE_PIN` names: 3,889 cases of 19 files. It runs 3,381 and skips 508, the
+cases of `octets`, a capability this port lacks, since it reads a `str` alone. It runs the 122 cases
+of a text that holds a lone surrogate, as a `str` can, and the 16 of a token to write that holds
+one. Each case is asked of the plain reads, of a parser made with its options or with none, of the
+read that answers `None`, of the one that answers whether, of a range of a larger text, and of the
 writer.
 
 ## The limits
@@ -170,41 +171,51 @@ limits are the library's own, and RFC 6901 and RFC 3986 set none.
 
 ## What a read costs
 
-Measured by `scripts/measure.py`, in one run on one machine, with the answer of each call checked
-before its clock starts and the clock on the call alone. No test of the library holds a clock.
+Measured by `scripts/measure.py`, on one machine that was not idle, so each figure is good to about
+a fifth: the best of five runs of the call alone, its answer, its reason and its index checked
+before the clock starts. The memory is the most that `tracemalloc` saw allocated beyond the text
+given. No test of the library holds a clock.
 
-| One call                                         | Python 3.11 | Python 3.15 | Memory beyond the text (3.11) |
-| ------------------------------------------------ | ----------: | ----------: | -----------------------------: |
-| Read a pointer of 1,024 octets                   | 1.3 us      | 1.0 us      | 288 B                          |
-| Read a pointer of 8,192 octets                   | 3.4 us      | 3.1 us      | 464 B                          |
-| Read a fragment of 8,192 octets                  | 11.6 us     | 10.0 us     | 1.4 KB                         |
-| Read a fragment of 65,536 octets                 | 84 us       | 73 us       | 1.6 KB                         |
-| The same, with 10,922 characters escaped         | 0.79 ms     | 0.79 ms     | 219 KB                         |
-| A pointer of 3 characters, read from a document of two million characters | 0.9 us | 0.7 us | 284 B  |
-| Refused for its length, a text of 100 million characters | 1.1 us | 1.0 us | 2 KB                         |
+| One read                                                 | Python 3.11 | Python 3.15 | Memory (3.11) |
+| -------------------------------------------------------- | ----------: | ----------: | ------------: |
+| A pointer of 1,024 octets                                | 1.3 us      | 1.0 us      | 288 B         |
+| A pointer of 8,192 octets                                | 3.4 us      | 3.1 us      | 464 B         |
+| The same, `~0` repeated                                  | 41 us       | 44 us       | 1.5 KB        |
+| The same, `é~0` repeated                            | 58 us       | 59 us       | 12.7 KB       |
+| The same, in characters of four octets                   | 8.6 us      | 8.2 us      | 8.7 KB        |
+| A fragment of 8,192 octets                               | 11.7 us     | 10.2 us     | 1.4 KB        |
+| A fragment of 65,536 octets                              | 83 us       | 75 us       | 1.6 KB        |
+| The same, `%C3%A9` repeated (10,922 escapes)             | 0.65 ms     | 0.67 ms     | 219 KB        |
+| The same, `a%41` repeated                                | 0.7 ms      | 0.7 to 1.4 ms | 230 KB      |
+| The same, `=` repeated and a `%41` last                  | 0.95 ms     | 0.93 ms     | 656 KB        |
+| A pointer of 3 characters, from a document of 2 million  | 1.0 us      | 0.7 us      | 284 B         |
+| A text of 100 million characters, refused for its length | 1.1 us      | 1.1 us      | 2 KB          |
 
-What a refusal costs is at its worst where the fault is last:
+| The dearest refusal of each kind                                 | Python 3.11 | Python 3.15 | Memory (3.11) |
+| ---------------------------------------------------------------- | ----------: | ----------: | ------------: |
+| A pointer of 8,192 octets, the `~` last                          | 3.8 us      | 3.7 us      | 2.3 KB        |
+| The same, `~0` repeated                                          | 41 us       | 45 us       | 2.3 KB        |
+| The same, `é~0` repeated                                    | 58 us       | 60 us       | 12.7 KB       |
+| The same, a lone surrogate last                                  | 25 us       | 25 us       | 25 KB         |
+| A fragment of 65,536 octets, a character or `%` last             | 70 us       | 57 us       | 2.1 KB        |
+| The same, `a%41` repeated                                        | 0.6 ms      | 0.6 ms      | 2.1 KB        |
+| The same, `%C3%A9` repeated, an octet last that is no UTF-8      | 1.3 ms      | 0.8 ms      | 219 KB        |
+| The same, `%C3%A9` repeated, the `~` last                        | 1.3 ms      | 0.9 ms      | 225 KB        |
 
-| The dearest refusal of each kind                      | Python 3.11 | Python 3.15 |
-| ----------------------------------------------------- | ----------: | ----------: |
-| Pointer of 8,192 octets, the `~` last                 | 3.8 us      | 3.6 us      |
-| Pointer of 8,192 octets, a lone surrogate last        | 24.6 us     | 24.3 us     |
-| Fragment of 65,536 octets, a character or `%` last    | 66 us       | 55 us       |
-| Fragment of 65,533 octets, escaped, an octet that is no UTF-8 last | 1.5 ms | 0.9 ms |
-| Fragment of 65,530 octets, escaped, the `~` last      | 1.4 ms      | 0.9 ms      |
-
+- **The worst memory is ten times the octets**, for a fragment of `=` signs that holds an escape:
+  the text is made into octets with each `=` written as three, which `binascii.a2b_qp` needs so that
+  it reads no `=` as an escape. A fragment of 65,536 octets holds 656 KB at the most. One of escaped
+  UTF-8 holds 3.4 times its octets, and one with no escape holds 1.6 KB.
+- **The worst time is a fragment that is made of escapes**, the last of its octets that is a fault
+  coming after all of them: about 1.3 ms for 65,536 octets, twice what the read of the same text
+  costs. A pointer's worst is of `~` signs, one regex step for each, 41 to 60 us at 8,192 octets,
+  and the same as its read.
 - **A pointer's text is not copied.** A read of a whole `str` holds that `str` itself, and the
   `JsonPointer` is 40 bytes beyond it. A part of a larger text is copied once, and nothing of what
   stands around it.
-- **A fragment with no escape is read in place**, and its pointer is the fragment's text. One with
-  escapes is read as octets, which holds up to 3.4 times its octets at the most: the octets of the
-  text, the same with `%` written `=`, the octets decoded, and the text.
 - **A text of ASCII alone is not looked at for a lone surrogate**: `str.isascii` is answered at
-  once. A text beyond ASCII is encoded once, within the length limit, to be counted, and holds
-  up to 3 times its octets while it is, as a lone surrogate last does.
-- **A refusal costs at most about twice a read of the same text.** The dearest is the fragment
-  whose escapes are all escaped octets, where the index of the fault is found by halving the number
-  of escapes before it.
+  once. A text beyond ASCII is encoded once, within the length limit, to be counted, and a lone
+  surrogate is searched for.
 - **A token of a million digits** is judged in 0.4 ms and holds no memory: no `int` is made of more
   than sixteen digits, so the digit limit of `sys.set_int_max_str_digits` is never met, and
   Python 3.14 and 3.15 keep no block of memory for an `int` that is small.
@@ -253,16 +264,18 @@ What a refusal costs is at its worst where the fault is last:
   holds a plain `str`.
 - **A pointer is no collection.** It has no `len`, and the empty pointer is true. Count with
   `len(pointer.tokens)`.
-- **A list of options admits what it holds**: an option is unset where it is `None`, and a 0 is a
-  number. A `bool` is no number, and neither is a `float` that equals one: both are a `TypeError`.
-  A parser holds plain `int`s of its own, and not the caller's objects.
+- **An option is unset where it is `None`, and a 0 is a number.** A `bool` is no number, and neither
+  is a `float` that equals one: both are a `TypeError`. A parser holds plain `int`s of its own, and
+  not the caller's objects.
 - **The message of a refusal, `str(error)`, can be logged whatever the text.** It holds numbers and
   no character of the text. A `JsonPointerSyntaxError` has no attribute that holds the text, but
   its traceback does hold it, as any exception's does: a caller who keeps errors drops that with
   `error.with_traceback(None)`.
 - **An argument of the wrong type is a `TypeError`**, also from a read whose name begins `try_`.
-- **A token that holds a lone surrogate is refused when a pointer is made of it**, with a
-  `JsonPointerSyntaxError` of the reason `ENCODING` and no index, since no UTF-8 writes it.
+- **A token that holds a lone surrogate is refused when a pointer is made of it**, with a plain
+  `ValueError`, since no UTF-8 writes it. No text is read, so there is no reason and no index. The
+  message names the token's place, as `the token 2 holds a lone surrogate...`, and from `child` it
+  says only `the token`.
 
 ## Why the standard library's answers differ
 
@@ -279,7 +292,7 @@ form. This library reads the grammar of the RFCs and nothing else:
 | `re` with `$`                                 | a line feed after the last character: `/a\n` matches `^/a$`; use `\Z` or `fullmatch` |
 | `str.isdigit`, `str.isdecimal`, `\d`, `int`   | the digits of every script (`1١`), a sign, a space, an underscore, and `007` as `7`; no one is an array index |
 
-The tests run each of these on every Python the library supports (`tests/test_host.py`).
+`tests/test_host.py` runs each row on each Python that CI uses.
 
 ## Building
 
@@ -317,9 +330,9 @@ policy in full.
 ## Origin
 
 This port was written from the hub's documents, its conformance suite, RFC 6901, RFC 3986 and RFC
-8259, and from no other port's code. The errata of RFC 6901 that the RFC Editor lists, 5745
-and 8314, are of how section 5 writes its JSON strings and change no answer. Like every port of the project,
-it knows nothing of TSON and is useful without it.
+8259, and from no other port's code. The errata of RFC 6901 that the RFC Editor lists, 5745 and
+8314, are of how section 5 writes its JSON strings and change no answer. Like every port of the
+project, it knows nothing of TSON and is useful without it.
 
 ## Licence
 

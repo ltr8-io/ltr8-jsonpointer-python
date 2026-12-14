@@ -16,6 +16,7 @@ from ltr8.jsonpointer import (
     JsonPointerParser,
     JsonPointerSyntaxError,
 )
+from tests import LONE
 
 PARSERS: list[Any] = [JsonPointerParser, JsonPointerFragmentParser]
 # The default and the upper bound of each, which are the library's own.
@@ -183,11 +184,11 @@ def test_a_text_is_counted_in_the_octets_of_its_utf_8() -> None:
         ("\U000000e9", 2),
         ("\U000020ac", 3),
         ("\U0001f600", 4),
-        ("\ud800", 3),
+        (LONE, 3),
     ):
         text = "/" + character * 4
         size = 1 + 4 * octets
-        read = "ENCODING" if character == "\ud800" else "read"
+        read = "ENCODING" if character == LONE else "read"
         assert _verdict(JsonPointerParser(max_length=size - 1), text) == "MAX_LENGTH"
         assert _verdict(JsonPointerParser(max_length=size), text) == read
         assert _verdict(JsonPointerParser(max_length=size + 1), text) == read
@@ -195,3 +196,30 @@ def test_a_text_is_counted_in_the_octets_of_its_utf_8() -> None:
         assert _verdict(JsonPointerParser(min_length=size), text) == read
         assert _verdict(JsonPointerParser(min_length=size + 1), text) == "MIN_LENGTH"
         assert _verdict(JsonPointerParser(min_length=size, max_length=size), text) == read
+
+
+class _Liar(int):
+    """An ``int`` that compares as no number above or below anything."""
+
+    def __lt__(self, other: object) -> bool:
+        return False
+
+    def __gt__(self, other: object) -> bool:
+        return False
+
+    def __le__(self, other: object) -> bool:
+        return True
+
+    def __ge__(self, other: object) -> bool:
+        return True
+
+
+def test_an_option_is_made_a_plain_int_before_it_is_compared() -> None:
+    # An ``int`` subclass that says it is neither below 0 nor above the bound would pass both.
+    for parser in (JsonPointerParser, JsonPointerFragmentParser):
+        with pytest.raises(ValueError, match="is above"):
+            parser(max_length=_Liar(10**6))
+        with pytest.raises(ValueError, match="is below 0"):
+            parser(min_length=_Liar(-1))
+        with pytest.raises(ValueError, match="is above"):
+            parser(max_length=_Liar(10**6), min_length=_Liar(5))

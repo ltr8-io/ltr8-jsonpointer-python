@@ -1,6 +1,6 @@
 """
 A second reading of the contract, written from the hub's ``conformance/cases/README.md`` and
-RFC 6901, RFC 3986 and RFC 3629, and sharing nothing with the library: no regular expression, no
+RFC 6901 and RFC 3986, and sharing nothing with the library: no regular expression, no
 ``str`` method that judges, no codec, no ``urllib``. It walks a text one code point at a time, and
 decodes UTF-8 by Table 3-7 of the Unicode Standard. It is slow and plain on purpose.
 

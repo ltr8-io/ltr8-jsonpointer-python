@@ -9,6 +9,7 @@ to read in place of ``.suite/``, so that a change of the suite is tried before t
 copy with wrong answers planted in it is shown to fail.
 """
 
+import ast
 import os
 import re
 from collections import Counter
@@ -31,6 +32,7 @@ from ltr8.jsonpointer import (
     is_after_last,
     is_array_index,
 )
+from tests import LONE
 from tests.suite_reader import (
     Accepted,
     Broken,
@@ -176,7 +178,7 @@ def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
 # A case is asked of its text alone, and of its text in a larger one whose characters on either side
 # would change the answer if they were read, and whose length in UTF-8 is not its length.
 _BEFORE = {"pointer": "\U000000e9~/", "fragment": "\U000000e9#%"}
-_AFTER = {"pointer": "~\U0001f600\ud800", "fragment": "%4\U0001f600#"}
+_AFTER = {"pointer": f"~\U0001f600{LONE}", "fragment": "%4\U0001f600#"}
 
 # How many cases were asked the writer, for the test that counts them.
 WRITTEN: Counter[str] = Counter()
@@ -273,12 +275,13 @@ def _judge_value(case: Case) -> list[str]:
 
 
 def _judge_value_refused(case: Case) -> list[str]:
-    # A case of a token to write that is refused: the verdict alone, and the port's own error.
+    # A case of a token to write that is refused: the verdict alone, and the port's own error, which
+    # is a plain ``ValueError`` and no refusal of a text.
     tokens = _tokens(case.value)
     try:
         JsonPointer(tokens)
-    except JsonPointerSyntaxError as error:
-        return [] if (error.reason, error.index) == ("ENCODING", None) else [f"value: {error!r}"]
+    except ValueError as error:
+        return [] if type(error) is ValueError else [f"value: {error!r}"]
     except Exception as error:  # whatever else is raised fails the case, and not the run
         return [f"value: raised {error!r}"]
     return ["value: a pointer was made of tokens that are refused"]
@@ -304,7 +307,6 @@ def _judge_token(case: Case) -> list[str]:
         for name in wanted
         if answers[name] != wanted[name] or type(answers[name]) is not type(wanted[name])
     ]
-    # A subclass is read as the str it is.
 
 
 def _expected(case: Case, start: int) -> tuple[object, ...]:
@@ -465,6 +467,39 @@ def test_asks_every_case_there_is() -> None:
     assert sum("ENCODING" in case.capabilities for case in run) == 16
 
 
+def test_no_test_skips_and_one_that_does_fails(pytester: pytest.Pytester) -> None:
+    # A check that the suite was fetched, made a skip, would pass where the suite is not there. The
+    # conftest of the tests turns a skip into a failure, and this is seen in a run of its own.
+    pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+    pytester.makepyfile(
+        """
+        import pytest
+
+        def test_skips():
+            pytest.skip("not fetched")
+
+        @pytest.mark.skip
+        def test_is_marked():
+            pass
+
+        def test_passes():
+            pass
+        """
+    )
+    result = pytester.runpytest_inprocess()
+    result.assert_outcomes(passed=1, failed=1, errors=1)
+    assert "no test of this library is" in result.stdout.str()
+    # And nothing in these tests asks for a skip.
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        asked = {
+            node.attr if isinstance(node, ast.Attribute) else node.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute | ast.Name)
+        }
+        assert not asked & {"skip", "skipif", "importorskip", "xfail"}, path.name
+
+
 def test_asks_the_writer_of_every_accepted_case_of_text() -> None:
     cases = [case for case in _cases() if not case.capabilities & DECLARED]
     WRITTEN.clear()
@@ -502,7 +537,8 @@ def test_a_suite_that_is_not_fetched_fails(tmp_path: Path, monkeypatch: pytest.M
     (tmp_path / ".suite").mkdir()
     (tmp_path / ".suite" / "PIN").write_text("1" * 40 + "\n", encoding="ascii")
     assert load_suite(tmp_path).keys() == {""}
-    # A suite that holds no case is a fault, though nothing in it fails.
+    # A suite of no file asks nothing and has no fault of its own: what refuses it is the counts of
+    # the real suite, which ``test_asks_every_case_there_is`` holds.
     assert run_suite({}).faults == []
     assert run_suite({}).cases == 0
 
@@ -525,12 +561,30 @@ def _first_and_last(select: Callable[[Case], bool]) -> list[Case]:
     return [chosen[0], chosen[-1]]
 
 
-def _fails(case: Case, wrong: Case, check: str) -> None:
-    """The wrong case alone fails, in the check named, and the true one passes."""
+# The checks of ``judge`` that a wrong answer fails, by what the wrong case is. A planted case
+# fails exactly the checks it should, and no more or fewer: one that is gone is seen at once.
+READ = frozenset({"read", "range"})
+FLIPPED = READ | {"try", "valid"}
+TOKENS = READ | {"try", "again", "written"}
+Checks = frozenset[str] | tuple[frozenset[str], ...]
+VALUE = frozenset({"value"})
+OPTIONS = frozenset({"options"})
+TOKEN = frozenset({"token"})
+
+
+def _also_fragment(case: Case, checks: frozenset[str]) -> frozenset[str]:
+    """A case of a fragment that is stated read is read again as a fragment, a check of its own."""
+    return checks | {"fragment"} if case.format == "fragment" else checks
+
+
+def _fails(case: Case, wrong: Case, checks: Checks) -> None:
+    """The wrong case alone fails, in exactly the checks named, and the true one passes."""
     assert _report().failed.get(case.id) is None
     report = _planted(wrong)
     assert list(report.failed) == [case.id], case.id
-    assert any(line.startswith(check) for line in report.failed[case.id]), report.failed[case.id]
+    failed = frozenset(line.split(":")[0] for line in report.failed[case.id])
+    allowed = checks if isinstance(checks, tuple) else (checks,)
+    assert failed in allowed, (case.id, sorted(failed), report.failed[case.id])
 
 
 def _is(
@@ -552,20 +606,20 @@ def test_finds_a_wrong_reason_and_a_wrong_index(fmt: str) -> None:
         assert isinstance(case.outcome, Refused)
         reasons = ("CHARACTER", "PERCENT", "ENCODING", "START", "ESCAPE")
         other = reasons[(reasons.index(case.outcome.reason) + 1) % 5]
-        _fails(case, replace(case, outcome=Refused(other, case.outcome.index)), "read")
+        _fails(case, replace(case, outcome=Refused(other, case.outcome.index)), READ)
         index = case.outcome.index
         assert index is not None
-        _fails(case, replace(case, outcome=Refused(case.outcome.reason, index + 1)), "read")
+        _fails(case, replace(case, outcome=Refused(case.outcome.reason, index + 1)), READ)
         if index:
-            _fails(case, replace(case, outcome=Refused(case.outcome.reason, index - 1)), "read")
+            _fails(case, replace(case, outcome=Refused(case.outcome.reason, index - 1)), READ)
 
 
 @pytest.mark.parametrize("fmt", ["pointer", "fragment"])
 def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal(fmt: str) -> None:
     for case in _first_and_last(_is(Refused, fmt, options=False)):
-        _fails(case, replace(case, outcome=Accepted([], "")), "read")
+        _fails(case, replace(case, outcome=Accepted([], "")), _also_fragment(case, FLIPPED))
     for case in _first_and_last(_is(Accepted, fmt)):
-        _fails(case, replace(case, outcome=Refused("START", 0)), "read")
+        _fails(case, replace(case, outcome=Refused("START", 0)), FLIPPED)
 
 
 @pytest.mark.parametrize("fmt", ["pointer", "fragment"])
@@ -582,7 +636,8 @@ def test_finds_a_wrong_token_first_or_last_and_one_too_many_or_few(fmt: str) -> 
             tokens[::-1] if tokens[::-1] != tokens else [*tokens, "x"],
         ):
             assert isinstance(case.outcome, Accepted)
-            _fails(case, replace(case, outcome=Accepted(changed, case.outcome.written)), "read")
+            wrong = replace(case, outcome=Accepted(changed, case.outcome.written))
+            _fails(case, wrong, _also_fragment(case, TOKENS))
 
 
 def _accepted(case: Case) -> list[str]:
@@ -597,20 +652,21 @@ def test_finds_a_wrong_written_text(fmt: str) -> None:
         for written in ((case.outcome.written or "") + "a", "", "/", "#", "x" * 3):
             if written == case.outcome.written:
                 continue
-            _fails(case, replace(case, outcome=Accepted(case.outcome.value, written)), "written")
+            wrong = replace(case, outcome=Accepted(case.outcome.value, written))
+            _fails(case, wrong, frozenset({"again", "written"}))
 
 
 @pytest.mark.parametrize("fmt", ["pointer", "fragment"])
 def test_finds_a_wrong_written_value(fmt: str) -> None:
     for case in _first_and_last(_is(Written, fmt)):
         assert isinstance(case.outcome, Written)
-        _fails(case, replace(case, outcome=Written(case.outcome.text + "a")), "value")
+        _fails(case, replace(case, outcome=Written(case.outcome.text + "a")), VALUE)
         _fails(
             case,
             replace(case, outcome=Written(""))
             if case.outcome.text
             else replace(case, outcome=Written("/")),
-            "value",
+            VALUE,
         )
 
 
@@ -621,10 +677,10 @@ def test_finds_a_wrong_token_of_a_value_and_a_wrong_refusal_of_a_value() -> None
             [*case.value[:-1], case.value[-1] + "x"],
             [case.value[0] + "x", *case.value[1:]],
         ):
-            _fails(case, replace(case, value=value), "value")
+            _fails(case, replace(case, value=value), VALUE)
     for case in _first_and_last(lambda c: _is(Refused)(c) and bool(c.value)):
         # A token to write that is refused is a case whose tokens are written: not refused.
-        _fails(case, replace(case, value=["a"]), "value")
+        _fails(case, replace(case, value=["a"]), VALUE)
 
 
 def test_finds_a_wrong_constraint() -> None:
@@ -632,11 +688,11 @@ def test_finds_a_wrong_constraint() -> None:
         for case in _first_and_last(_is(Broken, fmt)):
             assert isinstance(case.outcome, Broken)
             other = "max_length" if case.outcome.constraint == "min_length" else "min_length"
-            _fails(case, replace(case, outcome=Broken(other)), "read")
-            _fails(case, replace(case, outcome=Accepted([], "")), "read")
+            _fails(case, replace(case, outcome=Broken(other)), READ)
+            _fails(case, replace(case, outcome=Accepted([], "")), _also_fragment(case, FLIPPED))
     # A constraint that is refused for the options, in place of one that is read.
     for case in _first_and_last(_is(Accepted, options=True)):
-        _fails(case, replace(case, outcome=Broken("max_length")), "read")
+        _fails(case, replace(case, outcome=Broken("max_length")), FLIPPED)
 
 
 def _makes_a_parser(fmt: str, options: dict[str, int]) -> bool:
@@ -645,6 +701,18 @@ def _makes_a_parser(fmt: str, options: dict[str, int]) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _after_options(case: Case, fmt: str) -> Checks:
+    """What a change of the options fails: a read that is another answer than the case states."""
+    match case.outcome:
+        case Accepted():
+            return _also_fragment(case, (TOKENS | {"valid"}) - {"written"})
+        case Broken():
+            # The planted options read the text, or refuse it for the other constraint.
+            return (READ, FLIPPED)
+        case _:
+            return READ
 
 
 def test_finds_a_wrong_option() -> None:
@@ -664,18 +732,18 @@ def test_finds_a_wrong_option() -> None:
                         break
             assert plants, (fmt, kind)
             for case, planted in [plants[0], plants[-1]]:
-                _fails(case, planted, "read")
+                _fails(case, planted, _after_options(case, fmt))
 
 
 def test_finds_options_that_admit_something_and_a_parser_that_is_made_of_none() -> None:
     for fmt in ("pointer", "fragment"):
         for case in _first_and_last(_is(NoParser, fmt)):
-            _fails(case, replace(case, options={"max_length": 12}), "options")
-            _fails(case, replace(case, options={"min_length": 0}), "options")
+            _fails(case, replace(case, options={"max_length": 12}), OPTIONS)
+            _fails(case, replace(case, options={"min_length": 0}), OPTIONS)
     # Where an option is below 0, and where a minimum is above the default maximum.
     below = [case for case in _cases() if case.options.get("max_length", 0) < 0]
     assert below
-    _fails(below[0], replace(below[0], options={"max_length": 0}), "options")
+    _fails(below[0], replace(below[0], options={"max_length": 0}), OPTIONS)
 
 
 def _token_answer(case: Case) -> dict[str, Any]:
@@ -710,7 +778,40 @@ def test_finds_a_wrong_answer_about_a_token() -> None:
         else:
             changes += [stated | {"value": 0}]
         for answer in changes:
-            _fails(case, replace(case, outcome=Accepted(answer, None)), "token")
+            _fails(case, replace(case, outcome=Accepted(answer, None)), TOKEN)
+
+
+def _prefixes(failures: list[str]) -> frozenset[str]:
+    return frozenset(line.split(":")[0] for line in failures)
+
+
+@pytest.mark.parametrize("fmt", ["pointer", "fragment"])
+def test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches(
+    fmt: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A planted case fails the checks of the read, the range, the writer and the read again. What
+    # the pointer answers of its parts is wrong in the library and not in a case, so it is asked of
+    # a library that is wrong, through the function that runs the suite.
+    cases = _first_and_last(lambda c: _is(Accepted, fmt)(c) and len(_accepted(c)) >= 1)
+    assert cases[0].id != cases[1].id
+    writer = "fragment" if fmt == "fragment" else "__str__"
+    wrong: dict[str, tuple[Any, frozenset[str]]] = {
+        "parent": (property(lambda self: self), frozenset({"parent"})),
+        "child": (lambda self, token, /: self, frozenset({"parent"})),
+        "tokens": (property(lambda self: ()), frozenset({"tokens", "parent"})),
+        writer: (lambda self: "", frozenset({"written"})),
+    }
+    for case in cases:
+        assert isinstance(case.outcome, Accepted)
+        assert _judge_accepted(case, case.outcome) == []
+        for name, (value, expected) in wrong.items():
+            with monkeypatch.context() as patch:
+                patch.setattr(JsonPointer, name, value)
+                failed = _prefixes(_judge_accepted(case, case.outcome))
+            if name == "tokens":
+                assert "tokens" in failed <= expected, (case.id, failed)
+            else:
+                assert failed == expected, (case.id, name, failed)
 
 
 def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:

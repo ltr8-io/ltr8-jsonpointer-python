@@ -153,3 +153,22 @@ def test_a_pointer_cannot_be_made_of_the_text_that_it_reads() -> None:
     for text in ("abc", "/a", ""):
         with pytest.raises(TypeError):
             JsonPointer(text)
+
+
+def test_two_pointers_of_as_many_octets_are_not_equal() -> None:
+    # An equality that compared lengths alone, or the first token, would hold the first and fail
+    # the others.
+    pairs = [
+        (["a"], ["b"]),
+        (["a", "b"], ["a", "c"]),
+        (["ab"], ["ba"]),
+        (["\U000000e9"], ["\U00000065"]),
+        (["a/b"], ["a~b"]),
+    ]
+    for left, right in pairs:
+        one, two = JsonPointer(left), JsonPointer(right)
+        assert one != two
+        assert (one == two) is False
+    assert JsonPointer(["a"]) != JsonPointer(["b"])
+    assert JsonPointer.parse("/a") != JsonPointer.parse("/b")
+    assert JsonPointer.parse_fragment("/a") != JsonPointer.parse_fragment("/b")

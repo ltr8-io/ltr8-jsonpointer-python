@@ -11,6 +11,7 @@ from ltr8.jsonpointer import (
     JsonPointerParser,
     JsonPointerSyntaxError,
 )
+from tests import LONE, LONE_LOW
 
 READS = [
     JsonPointer.parse,
@@ -47,12 +48,12 @@ def _refusal(read: Any, text: str, *arguments: int) -> tuple[str, int | None]:
         ("/a/b~", ("ESCAPE", 4)),
         ("/\U0001f600~", ("ESCAPE", 2)),
         ("/\U0001f600\U0001f600/~~", ("ESCAPE", 4)),
-        ("/\ud800", ("ENCODING", 1)),
-        ("\ud800", ("ENCODING", 0)),
-        ("a\udfff", ("ENCODING", 1)),
-        ("/~x\ud800", ("ENCODING", 3)),
-        ("/\ud800~x", ("ENCODING", 1)),
-        ("x/~\ud800", ("ENCODING", 3)),
+        (f"/{LONE}", ("ENCODING", 1)),
+        (LONE, ("ENCODING", 0)),
+        (f"a{LONE_LOW}", ("ENCODING", 1)),
+        (f"/~x{LONE}", ("ENCODING", 3)),
+        (f"/{LONE}~x", ("ENCODING", 1)),
+        (f"x/~{LONE}", ("ENCODING", 3)),
         ("/" + chr(0xD800) + chr(0xDC00), ("ENCODING", 1)),
     ],
 )
@@ -77,7 +78,7 @@ def test_a_pointer_is_refused_for_the_reason_and_the_index_the_contract_gives(
         ("/[", ("CHARACTER", 1)),
         ("/a\\", ("CHARACTER", 2)),
         ('/"', ("CHARACTER", 1)),
-        ("/\ud800", ("CHARACTER", 1)),
+        (f"/{LONE}", ("CHARACTER", 1)),
         ("/%", ("PERCENT", 1)),
         ("/%4", ("PERCENT", 1)),
         ("/%4g", ("PERCENT", 1)),
@@ -244,20 +245,25 @@ def test_a_str_is_no_list_of_tokens() -> None:
     assert JsonPointer().tokens == () == JsonPointer(()).tokens
 
 
-def test_a_token_that_holds_a_lone_surrogate_is_refused_with_no_index() -> None:
+def test_a_token_with_a_lone_surrogate_is_a_value_error_that_names_its_place() -> None:
+    # No text is read, so there is no reason and no index, and no refusal of a text: a typed caller
+    # of ``JsonPointerSyntaxError`` meets an ``index`` that is an ``int`` always.
     for tokens, number in (
-        (["\ud800"], 0),
-        (["a", "b\udfff"], 1),
+        ([LONE], 0),
+        (["a", f"b{LONE_LOW}"], 1),
         (["a", "b", "c" + chr(0xD800) + chr(0xDC00)], 2),
     ):
-        with pytest.raises(JsonPointerSyntaxError) as caught:
+        with pytest.raises(ValueError, match="lone surrogate") as caught:
             JsonPointer(tokens)
-        assert (caught.value.reason, caught.value.index) == ("ENCODING", None)
+        assert type(caught.value) is ValueError
         assert str(caught.value) == (
             f"the token {number} holds a lone surrogate, which no UTF-8 encodes"
         )
-    with pytest.raises(JsonPointerSyntaxError, match="the token 0 holds"):
-        JsonPointer().child("\ud800")
+    # From ``child`` there is the one token, and its place is no news.
+    with pytest.raises(ValueError, match="lone surrogate") as caught:
+        JsonPointer(["a"]).child(LONE)
+    assert type(caught.value) is ValueError
+    assert str(caught.value) == "the token holds a lone surrogate, which no UTF-8 encodes"
     with pytest.raises(TypeError):
         JsonPointer().child(1)  # type: ignore[arg-type]
 
@@ -358,7 +364,7 @@ def test_the_refusal_of_a_str_subclass_shows_nothing_of_its_own(kind: type[str])
     for read, text, refusal in (
         (JsonPointer.parse, "/\U000000e9~x", ("ESCAPE", 2)),
         (JsonPointer.parse, "a", ("START", 0)),
-        (JsonPointer.parse, "/\ud800", ("ENCODING", 1)),
+        (JsonPointer.parse, f"/{LONE}", ("ENCODING", 1)),
         (JsonPointer.parse_fragment, "/a b", ("CHARACTER", 2)),
         (JsonPointer.parse_fragment, "/%", ("PERCENT", 1)),
         (JsonPointer.parse_fragment, "/%80", ("ENCODING", 1)),
@@ -390,8 +396,32 @@ def test_the_layers_are_judged_in_the_order_of_the_contract() -> None:
     assert _refusal(JsonPointer.parse_fragment, "a/~") == ("START", 0)
     assert _refusal(JsonPointer.parse_fragment, "/~%80") == ("ENCODING", 2)
     # In a pointer, the lone surrogate is the encoding's and is looked for first.
-    assert _refusal(JsonPointer.parse, "a~\ud800") == ("ENCODING", 2)
+    assert _refusal(JsonPointer.parse, f"a~{LONE}") == ("ENCODING", 2)
     assert _refusal(JsonPointer.parse, "a~") == ("START", 0)
     # The empty text is a pointer, and START is at the first character.
     assert JsonPointer.parse("") == JsonPointer()
     assert JsonPointer.parse_fragment("") == JsonPointer()
+
+
+def test_a_fault_last_in_a_long_fragment_is_found_where_it_stands() -> None:
+    # The index of a fault is the number of octets before it and two for each escape among them,
+    # found by halving the escapes. A walk that gave out past 5,000 octets would pass the short
+    # texts, so each fault is at the end of a fragment of 65,536 characters or near it.
+    parser = JsonPointerFragmentParser(max_length=65536)
+    bad = {"%FF": "ENCODING", "%C3%28": "ENCODING", "%7E": "ESCAPE", "%ED%A0%80": "ENCODING"}
+    for escapes in (0, 1, 7, 100, 4999, 5000, 5001, 10_000, 20_000, 21_000):
+        for fault, reason in bad.items():
+            plain = 65536 - 1 - 3 * escapes - len(fault)
+            if plain < 0:
+                continue
+            text = "/" + "%41" * escapes + "a" * plain + fault
+            assert len(text) == 65536
+            at = 1 + 3 * escapes + plain
+            with pytest.raises(JsonPointerSyntaxError) as caught:
+                parser.parse(text)
+            assert (caught.value.reason, caught.value.index) == (reason, at), (escapes, fault)
+    # Escapes after the plain characters, and the fault in the middle of a long run of both.
+    text = "/" + "a" * 30_000 + "%41" * 5000 + "%FF" + "a" * 100
+    with pytest.raises(JsonPointerSyntaxError) as caught:
+        parser.parse(text)
+    assert caught.value.index == 1 + 30_000 + 15_000

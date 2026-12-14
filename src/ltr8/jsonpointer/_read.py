@@ -23,8 +23,11 @@ _SURROGATE = re.compile(r"[\ud800-\udfff]")
 _BAD_ESCAPE = re.compile(r"~(?![01])")
 _BAD_ESCAPE_OCTETS = re.compile(rb"~(?![01])")
 # RFC 3986 section 3.5: pchar, "/" and "?", with each character written as an ASCII range. The run
-# is possessive, so that no way back is kept for a character taken.
-_FRAGMENT = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]++|%[0-9A-Fa-f]{2})*+")
+# is possessive, so that no way back is kept for a character taken. The two digits of an escape are
+# written out and not as ``{2}``: in a fault of CPython 3.11.0 to 3.11.4, a possessive group whose
+# body fails part-way does not go back, and ``%//`` is read to its end. ``tests/test_host.py`` holds
+# the pattern to a plain one over short texts.
+_FRAGMENT = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]++|%[0-9A-Fa-f][0-9A-Fa-f])*+")
 _UNSAFE = re.compile(rb"[^A-Za-z0-9\-._~!$&'()*+,;=:@/?]")
 
 
@@ -73,10 +76,16 @@ def read_fragment(text: str, limits: Limits, pos: int = 0, endpos: int = sys.max
         return _part(text, start, end)
     fragment = _part(text, start, end)
     octets = _unescape(fragment)
+    decoded = ""
+    fault = -1
     try:
         decoded = octets.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise _syntax("ENCODING", start + _written_at(fragment, error.start)) from None
+        fault = error.start
+    if fault >= 0:
+        # Raised outside the ``except`` block, so that the error has no ``__context__``: that holds
+        # the octets, which are the text.
+        raise _syntax("ENCODING", start + _written_at(fragment, fault))
     if octets and octets[0] != 0x2F:
         raise _syntax("START", start)
     bad = _BAD_ESCAPE_OCTETS.search(octets)
@@ -128,8 +137,8 @@ def _unescape(fragment: str) -> bytes:
     The octets a fragment stands for. Its grammar has been judged: it is ASCII, and each ``%`` is
     followed by two hexadecimal digits. ``binascii.a2b_qp`` reads ``=`` and two digits in C, and
     holds no piece of the text a ``str.split`` would. A ``=`` that the fragment holds is escaped
-    first, and a ``%`` is written ``=``. The grammar admits no line end, space or ``_``, which
-    quoted-printable would read otherwise.
+    first, and a ``%`` is written ``=``. The grammar admits no line end or space, which
+    quoted-printable would read otherwise, and ``_`` is itself in it, as it is outside a header.
     """
     escaped = fragment.encode("ascii")
     if b"=" in escaped:

@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from tests import LONE
 from tests.suite_reader import (
     Accepted,
     Broken,
@@ -75,7 +76,7 @@ def test_reads_each_kind_of_case(tmp_path: Path) -> None:
         Refused("ODD", None),
         Accepted(False, None),
     ]
-    assert [case.text for case in cases[:3]] == ["a", "\ud800a", None]
+    assert [case.text for case in cases[:3]] == ["a", f"{LONE}a", None]
     assert cases[2].octets == b"\xff\x00"
     assert [sorted(case.capabilities) for case in cases] == [
         [],

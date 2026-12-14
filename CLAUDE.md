@@ -16,8 +16,8 @@ Python has no type for a pointer. Its tokens are made from the text when asked, 
 The text is a `str`, and no read takes `bytes`. The port reads the grammar itself, since the host's
 nearest readers read more than RFC 6901 does (`tests/test_host.py` runs each). The host is used for
 what it does exactly: `bytes.decode("utf-8")` judges an octet sequence, `binascii.a2b_qp` turns the
-escapes of a fragment into octets, and the tests hold each to Table 3-7 of RFC 3629 and to
-`urllib.parse`.
+escapes of a fragment into octets, and the tests hold each to Table 3-7 of the Unicode Standard and
+to `urllib.parse`.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
 repository keeps no list of its own.
@@ -70,8 +70,11 @@ scripts/smoke.sh                     # installs the wheel into a fresh environme
 ```
 
 CI runs the job on Python 3.11, the oldest `pyproject.toml` admits, and on the newest released line,
-3.15. The tests make texts of 20 million characters. No test alone needs more than 0.25 GB,
-measured, and a run of all of them together about 0.3 GB.
+3.15. `3.11` there is the newest patch: the runner `ubuntu-26.04` is offered nothing older than
+3.11.15 by `actions/setup-python`, whose manifest is `actions/python-versions`, so CI cannot see a
+fault of CPython 3.11.0 to 3.11.4. Run the tests by hand on 3.11.4 before a change to a pattern. The
+tests make texts of 20 million characters. No test alone needs more than 0.25 GB, measured, and a
+run of all of them together about 0.3 GB.
 
 - The tests run against `src/`, with nothing installed. `scripts/smoke.sh` takes the one wheel in
   `dist/`, so `dist/` holds only what the build just left there.
@@ -160,12 +163,25 @@ broken.
   `::test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file`).
 - **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`). A `refused`
   that carries a `value` is a fault here, and so is a case that writes a value and holds options
-  (`::test_a_value_is_read_with_no_options_and_a_text_with_them`). `suite_reader.py` knows nothing of JSON
-  Pointers, so that another port can take it.
+  (`::test_a_value_is_read_with_no_options_and_a_text_with_them`). `suite_reader.py` knows nothing
+  of JSON Pointers, so that another port can take it.
+- **A possessive group does not go back on CPython 3.11.0 to 3.11.4**: a fault of those versions has
+  `(?:[a/]++|%[0-9A-F]{2})*+` read `%//` to its end. The pattern of a fragment writes the two
+  digits out, and is held to a plain one over short texts on each Python
+  (`test_host.py::test_the_possessive_pattern_of_a_fragment_stops_where_a_plain_one_does`). CI runs
+  the oldest 3.11 it can install.
+- **A refusal of a fragment holds nothing of the text in its `__context__`**, for every reason
+  (`test_refusals.py::test_a_refusal_of_every_reason_has_no_context_that_holds_the_text`).
+- **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
+  `test_conformance_suite.py::test_no_test_skips_and_one_that_does_fails`). A wrong answer planted
+  in a case fails exactly the checks it should, no more or fewer
+  (`::test_finds_a_wrong_reason_and_a_wrong_index` and the tests after it), and a library that is
+  wrong in what no case plants is found too
+  (`::test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches`).
 - **The library agrees with a second reading** that shares no code with it, hand-coded from the
-  contract and Table 3-7 of RFC 3629, over every short text of a small alphabet, over random texts,
-  with options and with a range (`test_differential.py`). The index of a fault in a long fragment
-  of escapes is held as well
+  contract and Table 3-7 of the Unicode Standard, over every short text of a small alphabet, over
+  random texts, with options and with a range (`test_differential.py`). The index of a fault in a
+  long fragment of escapes is held as well
   (`::test_a_fault_in_a_long_fragment_of_escapes_is_found_where_the_second_reading_finds_it`).
 - **The length is the octets of the UTF-8 of the text as written, judged before any character is
   read**, the least first (`test_limits.py::test_the_length_is_judged_before_any_character_is_read`,
@@ -186,19 +202,27 @@ broken.
   (`::test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_most`). The
   counting functions agree with the encoding over every short text
   (`::test_the_counting_functions_agree_with_the_encoding_over_every_short_text`).
+- **A read of the greatest fragment holds 1.6 KB, and no more than ten times its octets for any
+  text**: a pattern with no possessive group holds 4.3 MB
+  (`test_limits.py::test_the_greatest_fragment_holds_a_small_multiple_of_its_octets`).
+  A fault at the end of such a fragment is found where it stands, the index being found by halving
+  the escapes before it
+  (`test_reads.py::test_a_fault_last_in_a_long_fragment_is_found_where_it_stands`).
 - **The reasons and indexes are the contract's**, an index in code points, with a character beyond
   U+FFFF before it
   (`test_reads.py::test_a_pointer_is_refused_for_the_reason_and_the_index_the_contract_gives` and
   `::test_a_fragment_is_refused_for_the_reason_and_the_index_the_contract_gives`). The layers are
   judged in the contract's order (`::test_the_layers_are_judged_in_the_order_of_the_contract`). The
   index of an encoding fault in a fragment is the character that writes the octet.
-- **A token that holds a lone surrogate is refused when a pointer is made, with `ENCODING` and no
-  index** (`test_reads.py::test_a_token_that_holds_a_lone_surrogate_is_refused_with_no_index`).
+- **A token that holds a lone surrogate is refused when a pointer is made, with a plain
+  `ValueError`** and no `JsonPointerSyntaxError`, so that `index` is an `int` always. The message
+  names the token's place, and from `child` says only "the token"
+  (`test_reads.py::test_a_token_with_a_lone_surrogate_is_a_value_error_that_names_its_place`).
 - **A fragment is written with the fewest escapes, in upper case, and read back**
   (`test_reads.py::test_reads_and_writes_a_fragment`,
   `::test_every_code_point_is_written_in_a_fragment_and_read_back`,
   `test_host.py::test_the_fragment_written_is_what_quote_writes_for_every_character`).
-- **The host's decoder is held to Table 3-7**, on each Python
+- **The host's decoder is held to Table 3-7 of the Unicode Standard**, on each Python
   (`test_host.py::test_the_hosts_decoder_agrees_with_table_3_7_over_every_pair_of_octets`, and the
   tests for sequences of three and four octets and for every character). The octets of a fragment
   are those that `urllib.parse.unquote_to_bytes` gives
@@ -229,7 +253,8 @@ broken.
 - **`pos` and `endpos` are held to the text as `re` holds them**, and what stands around a part
   changes no answer and is not copied (`test_ranges.py`, in each of its tests). The length of a part
   is its own (`::test_the_length_of_a_part_is_its_own`).
-- **An option is a whole number, and a `bool` is none**
+- **An option is a whole number, and a `bool` is none**, made a plain `int` before it is compared
+  (`test_options.py::test_an_option_is_made_a_plain_int_before_it_is_compared`)
   (`test_options.py::test_an_option_that_is_no_whole_number_is_a_type_error`). A parser holds plain
   `int`s, is equal to another of the same options, hashes alike, pickles whole and is immutable
   (`::test_a_parser_holds_plain_ints_and_not_the_callers_objects`,
@@ -249,6 +274,7 @@ broken.
   (`test_refusals.py::test_a_refusal_leaves_no_cycle_for_the_collector`).
 - **A pointer is immutable, hashable, equal by its tokens, true when empty, and has no length**
   (`test_pointer.py::test_a_pointer_is_immutable`,
+  `::test_two_pointers_of_as_many_octets_are_not_equal`,
   `::test_two_pointers_are_equal_where_their_tokens_are`,
   `::test_the_empty_pointer_is_true_and_has_no_length`). Writing and making are not limited
   (`::test_writing_and_making_are_not_limited`). The pickle is of its tokens
@@ -278,12 +304,13 @@ These are this port's own choices, in Python's idiom.
   is not equal to one that was given nothing.
 - The reasons and constraints are strings, `Reason` and `Constraint`, the suite's, and a constraint
   is its option's name in upper case.
-- A refusal of the options is a `ValueError`, the `TypeError` where an option is of a wrong type. A
+- A token to write that holds a lone surrogate is a plain `ValueError`. A refusal of the options is
+  a `ValueError`, the `TypeError` where an option is of a wrong type. A
   refusal for the length is a `JsonPointerConstraintError`, with no count and no index.
 - `try_parse` answers None for every refusal, and only for a refusal: a wrong type still raises.
   `is_valid` is `try_parse(...) is not None`.
 - The octets of a fragment are made by `binascii.a2b_qp`, which reads `=` and two digits in C. The
-  grammar has been judged first, so that no line end, space or `_` reaches it, and a `=` that the
+  grammar has been judged first, so that no line end or space reaches it, and a `=` that the
   fragment holds is escaped.
 - The index of an encoding fault in a fragment is found by halving the number of escapes before
   it, each step a `str.count` in C.

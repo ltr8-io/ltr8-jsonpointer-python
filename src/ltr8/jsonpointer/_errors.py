@@ -8,14 +8,14 @@ Constraint: TypeAlias = Literal["MIN_LENGTH", "MAX_LENGTH"]
 
 class JsonPointerError(ValueError):
     """
-    Raised by every read that refuses, and by the making of a pointer from a token that holds a lone
-    surrogate. It is always a ``JsonPointerSyntaxError`` or a ``JsonPointerConstraintError``.
+    Raised by every read that refuses a text. It is always a ``JsonPointerSyntaxError`` or a
+    ``JsonPointerConstraintError``.
     """
 
 
 class JsonPointerSyntaxError(JsonPointerError):
     """
-    Raised when a text is not a JSON Pointer or a fragment of one, or a token cannot be written.
+    Raised when a text is not a JSON Pointer or a fragment of one.
 
     ``str(error)``, the message, is for reading and may be logged whatever the text: it holds
     numbers and no character of the text. No attribute holds the text. The traceback of an error
@@ -31,20 +31,19 @@ class JsonPointerSyntaxError(JsonPointerError):
             - ``'PERCENT'``: the ``%`` at ``index`` of a fragment is not followed by two
               hexadecimal digits.
             - ``'ENCODING'``: the text holds a lone surrogate at ``index``, or the octets of a
-              fragment are no UTF-8 from the octet that its character at ``index`` writes. A token
-              to write that holds a lone surrogate is refused for this too, and has no index.
+              fragment are no UTF-8 from the octet that its character at ``index`` writes.
             - ``'START'``: the text is not empty, and its first character, at ``index`` 0 of the
               part read, is not ``/``.
             - ``'ESCAPE'``: the ``~`` at ``index`` is not followed by ``0`` or ``1``. In a fragment
               it is the character that writes the ``~``, the ``%`` of ``%7E``.
         index: Where, as an index of code points into the text passed, and not into the part that
-            ``pos`` and ``endpos`` gave. ``None`` for a token to write.
+            ``pos`` and ``endpos`` gave.
     """
 
     reason: Reason
-    index: int | None
+    index: int
 
-    def __init__(self, message: str, reason: Reason, index: int | None) -> None:
+    def __init__(self, message: str, reason: Reason, index: int) -> None:
         # All three are the exception's args, so that it pickles and copies as any exception does.
         super().__init__(message, reason, index)
         self.reason = reason

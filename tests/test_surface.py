@@ -5,6 +5,8 @@ import pathlib
 import pickle
 from typing import Any, get_args, get_type_hints
 
+import pytest
+
 import ltr8
 import ltr8.jsonpointer as library
 from ltr8.jsonpointer import JsonPointer, JsonPointerFragmentParser, JsonPointerParser
@@ -44,7 +46,7 @@ def test_publishes_these_members() -> None:
         assert _public(parser) == ["is_valid", "max_length", "min_length", "parse", "try_parse"]
     assert inspect.get_annotations(library.JsonPointerSyntaxError) == {
         "reason": library.Reason,
-        "index": int | None,
+        "index": int,
     }
     assert inspect.get_annotations(library.JsonPointerConstraintError) == {
         "constraint": library.Constraint
@@ -111,7 +113,7 @@ def test_every_type_hint_resolves() -> None:
         elif name not in ALIASES:
             get_type_hints(value)
     assert get_type_hints(library.JsonPointerSyntaxError)["reason"] == library.Reason
-    assert get_type_hints(library.JsonPointerSyntaxError)["index"] == int | None
+    assert get_type_hints(library.JsonPointerSyntaxError)["index"] is int
     assert get_type_hints(library.JsonPointerConstraintError)["constraint"] == library.Constraint
     assert get_type_hints(library.array_index)["return"] == int | None
     assert get_type_hints(library.is_array_index)["return"] is bool
@@ -147,3 +149,12 @@ def test_no_module_postpones_its_annotations() -> None:
     # A hint that is a name is looked for in the package, which does not hold it.
     for path in pathlib.Path(library.__file__).parent.glob("*.py"):
         assert "from __future__ import annotations" not in path.read_text(encoding="utf-8"), path
+
+
+def test_the_tokens_of_a_pointer_are_by_place_alone() -> None:
+    parameters = inspect.signature(JsonPointer).parameters
+    assert [(p.name, p.kind) for p in parameters.values()] == [
+        ("tokens", inspect.Parameter.POSITIONAL_ONLY)
+    ]
+    with pytest.raises(TypeError):
+        JsonPointer(tokens=["a"])  # type: ignore[call-arg]

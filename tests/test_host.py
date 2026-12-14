@@ -7,8 +7,10 @@ import itertools
 import re
 import urllib.parse
 
+import pytest
+
 from ltr8.jsonpointer import JsonPointer, JsonPointerSyntaxError
-from ltr8.jsonpointer._read import _unescape
+from ltr8.jsonpointer._read import _FRAGMENT, _unescape
 from tests import reference
 
 SAFE = "-._~!$&'()*+,;=:@/?"
@@ -132,3 +134,45 @@ def test_the_octets_of_a_fragment_are_those_that_unquote_to_bytes_gives() -> Non
         assert _unescape(text) == urllib.parse.unquote_to_bytes(text), text
         count += 1
     assert count > 40_000
+
+
+def test_the_possessive_pattern_of_a_fragment_stops_where_a_plain_one_does() -> None:
+    # CPython 3.11.0 to 3.11.4 has a fault in ``re``: a possessive group whose body fails part-way
+    # does not go back, so ``(?:[a/]++|%[0-9A-F]{2})*+`` reads ``%//`` to its end. The library
+    # writes the two digits out, and is held here to a pattern with no possessive group, on each
+    # Python, so that a ``{2}`` put back is seen where the fault is.
+    plain = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f][0-9A-Fa-f])*")
+    alphabet = ["%", "/", "a", "F", "0", "g", "#", "~"]
+    count = 0
+    for length in range(7):
+        for characters in itertools.product(alphabet, repeat=length):
+            text = "".join(characters)
+            matched = _FRAGMENT.match(text)
+            assert matched is not None
+            expected = plain.match(text)
+            assert expected is not None
+            assert matched.end() == expected.end(), text
+            count += 1
+    assert count == sum(8**n for n in range(7))
+    # The pair that the fault gets wrong.
+    assert JsonPointer.try_parse_fragment("%//") is None
+    with pytest.raises(JsonPointerSyntaxError) as caught:
+        JsonPointer.parse_fragment("%//")
+    assert (caught.value.reason, caught.value.index) == ("PERCENT", 0)
+    with pytest.raises(JsonPointerSyntaxError) as caught:
+        JsonPointer.parse_fragment("/a%4/")
+    assert (caught.value.reason, caught.value.index) == ("PERCENT", 2)
+
+
+def test_split_and_replace_read_any_text_as_a_pointer() -> None:
+    # The README's row: a reader of a pointer made of ``str`` methods answers for any text.
+    def naive(text: str) -> list[str]:
+        return [token.replace("~1", "/").replace("~0", "~") for token in text.split("/")[1:]]
+
+    assert naive("a") == []
+    assert naive("/~2") == ["~2"]
+    for text in ("a", "/~2", "/~", "~"):
+        assert JsonPointer.try_parse(text) is None
+    assert JsonPointer.parse("/~01").tokens == ("~1",)
+    # Replaced in the other order, ``~01`` is the token ``/``.
+    assert "~01".replace("~0", "~").replace("~1", "/") == "/"

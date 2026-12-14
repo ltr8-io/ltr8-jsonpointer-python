@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from ltr8.jsonpointer import array_index, is_after_last, is_array_index
+from tests import LONE
 
 LARGEST = 9007199254740991
 
@@ -73,7 +74,7 @@ def test_the_array_indexes_and_their_values(token: str, value: int | None) -> No
         "\U0001d7ce",
         "1\U0001d7ce",
         "\U00000967",
-        "1\ud800",
+        f"1{LONE}",
     ],
 )
 def test_what_is_no_array_index_and_the_host_reads_as_one(token: str) -> None:

@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from functools import partial
 from typing import Any, Self, final
 
-from ._errors import JsonPointerError, JsonPointerSyntaxError
+from ._errors import JsonPointerError
 from ._read import (
     FRAGMENT_MAX,
     FRAGMENT_UPPER,
@@ -30,18 +30,16 @@ def _write_token(token: object, position: int) -> str:
     return "/" + str.replace(str.replace(token, "~", "~0"), "/", "~1")
 
 
-def _write(tokens: Iterable[object]) -> str:
+def _write(tokens: Iterable[object], *, one: bool = False) -> str:
+    """The text of the tokens. ``one`` says that there is the one token, whose place is no news."""
     written = [_write_token(token, position) for position, token in enumerate(tokens)]
     text = "".join(written)
     if _SURROGATE.search(text) is not None:
         # Looked for token by token only now that one is known, so that a refusal can say which.
-        for position, one in enumerate(written):
-            if _SURROGATE.search(one) is not None:
-                raise JsonPointerSyntaxError(
-                    f"the token {position} holds a lone surrogate, which no UTF-8 encodes",
-                    "ENCODING",
-                    None,
-                )
+        for position, each in enumerate(written):
+            if _SURROGATE.search(each) is not None:
+                which = "the token" if one else f"the token {position}"
+                raise ValueError(f"{which} holds a lone surrogate, which no UTF-8 encodes")
         raise AssertionError("a lone surrogate was found in no token")
     return text
 
@@ -65,15 +63,15 @@ class JsonPointer:
 
     Raises:
         TypeError: if ``tokens`` is a ``str`` or ``bytes``, or a token is not a ``str``.
-        JsonPointerSyntaxError: if a token holds a lone surrogate, with the reason ``'ENCODING'``
-            and no index. No other token is refused.
+        ValueError: if a token holds a lone surrogate, which no UTF-8 writes. The message names its
+            place. No other token is refused.
     """
 
     __slots__ = ("_text",)
 
     _text: str
 
-    def __new__(cls, tokens: Iterable[str] = _NO_TOKENS) -> Self:
+    def __new__(cls, tokens: Iterable[str] = _NO_TOKENS, /) -> Self:
         if isinstance(tokens, str | bytes | bytearray | memoryview):
             raise TypeError(
                 f"tokens must be an iterable of str, and a {type(tokens).__name__} is not read as "
@@ -179,9 +177,9 @@ class JsonPointer:
 
         Raises:
             TypeError: if the token is not a ``str``.
-            JsonPointerSyntaxError: if it holds a lone surrogate, as ``JsonPointer`` refuses.
+            ValueError: if it holds a lone surrogate, as ``JsonPointer`` refuses.
         """
-        return self._of(self._text + _write([token]))
+        return self._of(self._text + _write([token], one=True))
 
     def fragment(self) -> str:
         """
@@ -222,12 +220,14 @@ def _whole(name: str, given: object, upper: int) -> int | None:
     # A bool is an int in Python, and no number of octets.
     if not isinstance(given, int) or isinstance(given, bool):
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
-    if given < 0:
+    # A plain int, made before it is compared: an ``int`` subclass may compare as it likes, and an
+    # ``IntEnum`` would otherwise be shown and pickled as itself.
+    whole = int.__index__(given)
+    if whole < 0:
         raise ValueError(f"{name} is below 0")
-    if given > upper:
+    if whole > upper:
         raise ValueError(f"{name} is above {upper}, the upper bound")
-    # A plain int: an IntEnum given would otherwise be shown and pickled as itself.
-    return int.__index__(given)
+    return whole
 
 
 class _Parser:

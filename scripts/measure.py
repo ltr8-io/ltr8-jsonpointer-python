@@ -33,7 +33,7 @@ from ltr8.jsonpointer import (
 
 POINTER = JsonPointerParser(max_length=8192)
 FRAGMENT = JsonPointerFragmentParser(max_length=65536)
-LAST = "\ud800"
+LAST = chr(0xD800)
 
 
 def _tokens(octets: int, token: str) -> str:
@@ -101,9 +101,17 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
     big_fragment = "/" + "a" * 65535
     character_last = "/" + "a" * 65534 + "#"
     percent_last = "/" + "a" * 65534 + "%"
-    escaped = "/" + "%C3%A9" * 10_922
-    octet_last = "/" + "%C3%A9" * 10_921 + "%C3%28"
-    escape_last = "/%C3%A9" * 9361 + "%7E"
+    escaped = "/aaa" + "%C3%A9" * 10_922
+    octet_last = "/aaa" + "%C3%A9" * 10_921 + "%C3%28"
+    escape_last = "/aaaaaa" + "%C3%A9" * 10_921 + "%7E"
+    tildes = "/" + "~0" * 4095 + "a"
+    tildes_last = "/" + "~0" * 4095 + "~"
+    wide_tildes = "/" + "\U000000e9~0" * 2047 + "aa"
+    wide_tildes_last = "/" + "\U000000e9~0" * 2047 + "a~"
+    equals = "/" + "=" * 65532 + "%41"
+    interleaved = "/" + "a%41" * 16383 + "aa" + "#"
+    interleaved_read = "/" + "a%41" * 16383 + "aa" + "a"
+    interleaved_percent = "/" + "a%41" * 16383 + "aa" + "%"
     part = "x" * 1_000_000 + "/ab" + "x" * 1_000_000
     return [
         ("pointer of 1,024 octets", lambda: JsonPointer.parse(ascii_pointer), read, 20000),
@@ -117,8 +125,27 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
         ("fragment of 8,192 octets", lambda: JsonPointer.parse_fragment(fragment), read, 20000),
         ("fragment of 65,536 octets", lambda: FRAGMENT.parse(big_fragment), read, 5000),
         (
-            "fragment of 65,533 octets, 10,922 characters escaped",
+            "fragment of 65,536 octets, `%C3%A9` repeated",
             lambda: FRAGMENT.parse(escaped),
+            read,
+            500,
+        ),
+        ("pointer of 8,192 octets, `~0` repeated", lambda: POINTER.parse(tildes), read, 20000),
+        (
+            "pointer of 8,192 octets, `\u00e9~0` repeated",
+            lambda: POINTER.parse(wide_tildes),
+            read,
+            20000,
+        ),
+        (
+            "fragment of 65,536 octets, `=` repeated, `%41` last",
+            lambda: FRAGMENT.parse(equals),
+            read,
+            500,
+        ),
+        (
+            "fragment of 65,536 octets, `a%41` repeated",
+            lambda: FRAGMENT.parse(interleaved_read),
             read,
             500,
         ),
@@ -133,6 +160,30 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
             lambda: POINTER.parse(tilde_last),
             ("refused", ("ESCAPE", 8191)),
             20000,
+        ),
+        (
+            "refused: 8,192 octets, `~0` repeated, the `~` last",
+            lambda: POINTER.parse(tildes_last),
+            ("refused", ("ESCAPE", 8191)),
+            20000,
+        ),
+        (
+            "refused: 8,192 octets, `\u00e9~0` repeated, the `~` last",
+            lambda: POINTER.parse(wide_tildes_last),
+            ("refused", ("ESCAPE", 6143)),
+            20000,
+        ),
+        (
+            "refused: fragment of 65,536 octets, `a%41` repeated, a `#` last",
+            lambda: FRAGMENT.parse(interleaved),
+            ("refused", ("CHARACTER", 65535)),
+            500,
+        ),
+        (
+            "refused: fragment of 65,536 octets, `a%41` repeated, a `%` last",
+            lambda: FRAGMENT.parse(interleaved_percent),
+            ("refused", ("PERCENT", 65535)),
+            500,
         ),
         (
             "refused: 8,192 octets, a lone surrogate last",
@@ -159,15 +210,15 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
             5000,
         ),
         (
-            "refused: fragment of 65,533 octets, escaped, an octet last that is no UTF-8",
+            "refused: fragment of 65,536 octets, `%C3%A9` repeated, an octet last that is no UTF-8",
             lambda: FRAGMENT.parse(octet_last),
-            ("refused", ("ENCODING", 65527)),
+            ("refused", ("ENCODING", 65530)),
             500,
         ),
         (
-            "refused: fragment of 65,530 octets, escaped, the `~` last",
+            "refused: fragment of 65,536 octets, `%C3%A9` repeated, the `~` last",
             lambda: FRAGMENT.parse(escape_last),
-            ("refused", ("ESCAPE", 65527)),
+            ("refused", ("ESCAPE", 65533)),
             500,
         ),
     ]

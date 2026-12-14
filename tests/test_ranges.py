@@ -13,10 +13,11 @@ from ltr8.jsonpointer import (
     JsonPointerParser,
     JsonPointerSyntaxError,
 )
+from tests import LONE
 
 # What stands around a part: nothing, what would be read as part of it, characters beyond ASCII, and
 # a lone surrogate.
-AROUND = ["", "/", "~", "%", "#", "/a~", "\U000000e9", "\U0001f600", "\ud800", "/" * 40]
+AROUND = ["", "/", "~", "%", "#", "/a~", "\U000000e9", "\U0001f600", LONE, "/" * 40]
 
 
 def _answer(read: Any, *arguments: Any) -> tuple[object, ...]:
@@ -83,7 +84,7 @@ PARTS: list[tuple[str, tuple[Any, ...]]] = [
     ("/~", ("syntax", "ESCAPE", 1)),
     ("a", ("syntax", "START", 0)),
     ("/\U0001f600~x", ("syntax", "ESCAPE", 2)),
-    ("/\ud800", ("syntax", "ENCODING", 1)),
+    (f"/{LONE}", ("syntax", "ENCODING", 1)),
     ("/" + "a" * 50, ("read", ("a" * 50,))),
 ]
 

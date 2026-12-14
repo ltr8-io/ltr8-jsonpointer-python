@@ -18,13 +18,14 @@ from ltr8.jsonpointer import (
     JsonPointerParser,
     JsonPointerSyntaxError,
 )
+from tests import LONE
 
 # What stands before the part read, so that its index is not its place in the part: a character
 # beyond ASCII and one beyond U+FFFF, which count one each.
 BEFORE = "\U000000e9\U0001f600 "
 START = len(BEFORE)
 # Characters that a message would show if it quoted the text: none of them is in any message.
-SECRET = "\U000000e9\U0001f600\U0000ff21\n\x00\ud800"
+SECRET = f"\U000000e9\U0001f600\U0000ff21\n\x00{LONE}"
 
 
 def _refusal(read: Any, text: str, *arguments: int) -> JsonPointerError:
@@ -63,7 +64,7 @@ def test_the_messages_of_each_kind_of_refusal_are_these() -> None:
         ),
         (
             JsonPointer.parse,
-            "/a\ud800",
+            f"/a{LONE}",
             ("ENCODING", START + 2),
             f"the text is no UTF-8 at index {START + 2}, a lone surrogate or an octet that is none",
         ),
@@ -133,13 +134,15 @@ def test_the_error_types() -> None:
     assert JsonPointerConstraintError.__mro__[1] is JsonPointerError
 
 
-def _all_refusals() -> Iterator[JsonPointerError]:
+def _all_refusals() -> Iterator[ValueError]:
     yield _refusal(JsonPointer.parse, BEFORE + "a/", START)
     yield _refusal(JsonPointer.parse_fragment, BEFORE + "/a%80", START)
     yield _refusal(JsonPointerParser(max_length=2).parse, "/abc")
     yield _refusal(JsonPointerFragmentParser(min_length=9).parse, "/abc")
-    with pytest.raises(JsonPointerSyntaxError) as caught:
-        JsonPointer(["a\ud800"])
+    # A token to write is no text that is read: its refusal is a plain ``ValueError``.
+    with pytest.raises(ValueError, match="lone surrogate") as caught:
+        JsonPointer([f"a{LONE}"])
+    assert type(caught.value) is ValueError
     yield caught.value
 
 
@@ -175,6 +178,44 @@ def test_keeps_nothing_of_the_text() -> None:
     assert error.__cause__ is None
     assert error.__suppress_context__ is False
     assert error.__context__ is None
+
+
+SECRET_TEXT = "/\U000000e9~0/%C3%A9"
+
+
+def test_a_refusal_of_every_reason_has_no_context_that_holds_the_text() -> None:
+    # A fragment refused for ENCODING was once raised from inside the handler of the host's decoder
+    # error, whose ``object`` is the octets, which are the text: ``from None`` hides that and keeps
+    # it as the ``__context__``.
+    pointer = JsonPointer.parse
+    fragment = JsonPointer.parse_fragment
+    cases = [
+        (pointer, "/a" + LONE, "ENCODING"),
+        (pointer, "a", "START"),
+        (pointer, "/a~", "ESCAPE"),
+        (fragment, "/a b", "CHARACTER"),
+        (fragment, "/a%", "PERCENT"),
+        (fragment, "/a%80", "ENCODING"),
+        (fragment, "/a%C3%28", "ENCODING"),
+        (fragment, "a", "START"),
+        (fragment, "/a%7E", "ESCAPE"),
+        (fragment, "/%C3%A9%FF" + "a" * 6000 + "%7E", "ENCODING"),
+    ]
+    reasons = set()
+    for read, text, reason in cases:
+        with pytest.raises(JsonPointerSyntaxError) as caught:
+            read(text)
+        error = caught.value
+        assert error.reason == reason
+        assert error.__context__ is None, text
+        assert error.__cause__ is None
+        assert error.__suppress_context__ is False
+        reasons.add(error.reason)
+    assert reasons == {"CHARACTER", "PERCENT", "ENCODING", "START", "ESCAPE"}
+    # And with options, and in a range of a larger text, which reads the octets as well.
+    with pytest.raises(JsonPointerSyntaxError) as caught:
+        JsonPointerFragmentParser(max_length=100).parse("x/%80", 1)
+    assert caught.value.__context__ is None
 
 
 def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
@@ -227,8 +268,8 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
             with pytest.raises(JsonPointerError):
                 read(text)
             assert gc.collect() == 0, text
-        with pytest.raises(JsonPointerError):
-            JsonPointer(["\ud800"])
+        with pytest.raises(ValueError, match="lone surrogate"):
+            JsonPointer([LONE])
         assert gc.collect() == 0
         assert JsonPointer.try_parse("a") is None
         assert JsonPointer.is_valid("a") is False

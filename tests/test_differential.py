@@ -22,13 +22,13 @@ from ltr8.jsonpointer import (
     is_after_last,
     is_array_index,
 )
-from tests import reference
+from tests import LONE, reference
 from tests.suite_reader import Accepted, Broken, Refused
 from tests.test_conformance_suite import _cases
 
 # What a text of a pointer is made of: the separators, the escapes, digits, ASCII and beyond it, a
 # character of each length of UTF-8, and a lone surrogate.
-POINTER_ALPHABET = ["/", "~", "0", "1", "a", "\U000000e9", "\U0001f600", "\ud800"]
+POINTER_ALPHABET = ["/", "~", "0", "1", "a", "\U000000e9", "\U0001f600", LONE]
 # What a fragment is made of: the separators, the percent and its digits in both cases, the
 # octets that begin and continue a sequence of UTF-8, what the grammar does not admit.
 FRAGMENT_ALPHABET = ["/", "~", "%", "7", "E", "3", "0", "C", "8", "a", "#", "\U000000e9"]
@@ -36,7 +36,7 @@ FRAGMENT_ALPHABET = ["/", "~", "%", "7", "E", "3", "0", "C", "8", "a", "#", "\U0
 PIECES = [
     "/", "~0", "~1", "~", "%7E", "%7e", "%2F", "%30", "%31", "%C3%A9", "%E2%82%AC",
     "%F0%9F%98%80", "%ED%A0%80", "%C0%80", "%FF", "%80", "%F4%90%80%80", "%E3%81", "%", "%G0",
-    "a", "A", "z", "0", "9", "-", "_", ".", "!", "'", "(", "?", "#", " ", "\U000000e9", "\ud800",
+    "a", "A", "z", "0", "9", "-", "_", ".", "!", "'", "(", "?", "#", " ", "\U000000e9", LONE,
 ]  # fmt: skip
 
 
@@ -189,7 +189,7 @@ def test_options_on_random_texts() -> None:
 
 
 def test_the_length_is_the_octets_of_the_utf_8_at_each_edge() -> None:
-    for character in ("a", "\U000000e9", "\U000020ac", "\U0001f600", "\ud800"):
+    for character in ("a", "\U000000e9", "\U000020ac", "\U0001f600", LONE):
         octets = len(character.encode("utf-8", "surrogatepass"))
         for count in range(1, 6):
             text = "/" + character * count

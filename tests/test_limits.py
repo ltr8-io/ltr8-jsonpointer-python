@@ -14,6 +14,7 @@ from ltr8.jsonpointer import (
     JsonPointerSyntaxError,
 )
 from ltr8.jsonpointer._length import is_longer_than, is_shorter_than
+from tests import LONE
 
 # The octets of UTF-8 a character takes, and one such character that is neither ``/`` nor ``~``.
 CHARACTERS = {1: "a", 2: "\U000000e9", 3: "\U000020ac", 4: "\U0001f600"}
@@ -94,17 +95,17 @@ def test_the_length_is_judged_before_any_character_is_read() -> None:
     for text in (
         "a" * 1025,
         "~" * 1025,
-        "/" + "\ud800" * 1025,
-        "\ud800" * 1025,
+        "/" + LONE * 1025,
+        LONE * 1025,
         "\U000000e9" * 1025,
     ):
         assert _verdict(JsonPointer.parse, text) == "MAX_LENGTH", text[:3]
-    for text in ("#" * 8193, "%" * 8193, "/%80" * 4000, "\ud800" * 8193, "\U000000e9" * 8193):
+    for text in ("#" * 8193, "%" * 8193, "/%80" * 4000, LONE * 8193, "\U000000e9" * 8193):
         assert _verdict(JsonPointer.parse_fragment, text) == "MAX_LENGTH", text[:3]
     # And under the least, before the text is read: the least is judged first.
     assert _verdict(JsonPointerParser(min_length=5).parse, "~") == "MIN_LENGTH"
     assert _verdict(JsonPointerFragmentParser(min_length=5).parse, "#") == "MIN_LENGTH"
-    assert _verdict(JsonPointerParser(min_length=5).parse, "\ud800") == "MIN_LENGTH"
+    assert _verdict(JsonPointerParser(min_length=5).parse, LONE) == "MIN_LENGTH"
     # At the limit the text is read.
     assert _verdict(JsonPointer.parse, "a" * 1024) == "START"
     assert _verdict(JsonPointer.parse_fragment, "#" * 8192) == "CHARACTER"
@@ -132,8 +133,8 @@ def test_the_counting_functions_say_whether_and_stop_where_the_rest_changes_noth
     assert is_shorter_than(around, 5, 15, 21)
     assert not is_shorter_than(around, 5, 15, 20)
     # A lone surrogate counts three.
-    assert is_longer_than("\ud800" * 3, 0, 3, 8)
-    assert not is_longer_than("\ud800" * 3, 0, 3, 9)
+    assert is_longer_than(LONE * 3, 0, 3, 8)
+    assert not is_longer_than(LONE * 3, 0, 3, 9)
     # The empty range.
     assert not is_longer_than("", 0, 0, 0)
     assert not is_shorter_than("", 0, 0, 0)
@@ -141,7 +142,7 @@ def test_the_counting_functions_say_whether_and_stop_where_the_rest_changes_noth
 
 
 def test_the_counting_functions_agree_with_the_encoding_over_every_short_text() -> None:
-    alphabet = ["a", "\U000000e9", "\U000020ac", "\U0001f600", "\ud800"]
+    alphabet = ["a", "\U000000e9", "\U000020ac", "\U0001f600", LONE]
     count = 0
     for size in range(5):
         for letters in itertools.product(alphabet, repeat=size):
@@ -200,3 +201,27 @@ def test_the_count_of_a_part_of_a_larger_text_is_the_count_of_the_part() -> None
         _verdict(JsonPointerParser(min_length=4).parse, document, start, start + 3) == "MIN_LENGTH"
     )
     assert _peak(lambda: JsonPointer.parse(document, start, start + 3)) < 2000
+
+
+def test_the_greatest_fragment_holds_a_small_multiple_of_its_octets() -> None:
+    # The grammar of a fragment is one possessive run, which keeps no way back for a character. A
+    # run with no possessive group holds 4.3 MB for 65,536 octets, a pattern that is no run of its
+    # own: what is measured here is 1.6 KB.
+    parser = JsonPointerFragmentParser(max_length=65536)
+    plain = "/" + "a" * 65535
+    assert _peak(lambda: parser.parse(plain)) < 8192
+    pointer = "/" + "a" * 8191
+    assert _peak(lambda: JsonPointerParser(max_length=8192).parse(pointer)) < 4096
+    # A fault last holds as little.
+    character, percent = "/" + "a" * 65534 + "#", "/" + "a" * 65534 + "%"
+    assert _peak(lambda: parser.try_parse(character)) < 8192
+    assert _peak(lambda: parser.try_parse(percent)) < 8192
+    # Escaped octets are made into octets, and the octets into a text: 3.4 times the octets at the
+    # most for texts of escaped octets that are UTF-8, and a ``=`` costs ten times, which the
+    # README says. They are held here so that a copy more is seen.
+    escaped = "/" + "%C3%A9" * 10_922
+    assert len(escaped) == 65533
+    assert _peak(lambda: parser.parse(escaped)) < 4 * 65536
+    equals = "/" + "=" * 65532 + "%41"
+    assert len(equals) == 65536
+    assert _peak(lambda: parser.parse(equals)) < 11 * 65536
