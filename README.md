@@ -228,7 +228,8 @@ given. No test of the library holds a clock.
   `JsonPointer.parse`.
 - **The reasons are five**: `CHARACTER`, `PERCENT`, `ENCODING`, `START` and `ESCAPE`. A constraint
   is `MIN_LENGTH` or `MAX_LENGTH`. The reason, the index and the constraint are the same in every
-  port, and a message is this port's own.
+  port, and a message is this port's own. A minor version may add a reason or a constraint; a
+  caller that matches every one keeps a default arm.
 - **A text is judged in layers**, and the refusal given is the first in the text of the lowest
   layer that refuses: the grammar of a fragment (`CHARACTER`, `PERCENT`), then the encoding
   (`ENCODING`), then the pointer (`START`, then `ESCAPE`). So `/~x` followed by a lone surrogate is
