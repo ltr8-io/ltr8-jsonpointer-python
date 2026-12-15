@@ -19,8 +19,8 @@ published at https://ltr8.io.
 
 - Python 3.11 or later.
 - One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) 1.0 or later
-  in its 1.x line, another ltr8 library. It holds the count of a text's lone surrogates and the
-  judging of a fragment's octets as UTF-8.
+  in its 1.x line, another ltr8 library. It finds the first lone surrogate of a text and
+  judges a fragment's octets as UTF-8.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
 Nothing is released yet, so there is no package to install. It is imported as `ltr8.jsonpointer`,
@@ -146,8 +146,8 @@ limits are the library's own, and RFC 6901 and RFC 3986 set none.
 - **A text over the default is refused** with a `JsonPointerConstraintError`, whose `constraint` is
   `'MAX_LENGTH'`, and not with a `JsonPointerSyntaxError`: the text is not malformed, the library
   declines it. `parse` raises the two apart. `try_parse` and `is_valid` answer `None` and `False`
-  for both, so a caller who wants to tell them apart reads with `parse`. The message says code points:
-  `the text is of more code points than max_length 1024`.
+  for both, so a caller who wants to tell them apart reads with `parse`. The message says code
+  points: `the text is of more code points than max_length 1024`.
 - **A caller raises the limit** with a parser, to the upper bound at most:
 
   ```python
@@ -201,17 +201,17 @@ given. No test of the library holds a clock.
 | The same, a lone surrogate last                                  | 22 us       | 23 us       | 2.2 KB        |
 | A fragment of 65,536 code points, a character or `%` last        | 66 us       | 61 us       | 2.1 KB        |
 | The same, `a%41` repeated                                        | 0.58 ms     | 0.6 ms      | 2.1 KB        |
-| The same, `%C3%A9` repeated, a fault of UTF-8 last               | 1.3 ms      | 0.85 ms     | 219 KB        |
-| The same, `%C3%A9` repeated, the `~` last                        | 1.3 ms      | 2.1 ms      | 219 KB        |
+| The same, `%C3%A9` repeated, a fault of UTF-8 last               | 1.3 ms      | 0.81 ms     | 219 KB        |
+| The same, `%C3%A9` repeated, the `~` last                        | 1.3 ms      | 0.83 ms     | 219 KB        |
 
-- **The worst memory is ten times the code points**, for a fragment of `=` signs that holds an escape:
-  the text is made into octets with each `=` written as three, which `binascii.a2b_qp` needs so that
-  it reads no `=` as an escape. A fragment of 65,536 code points holds 656 KB at the most. One of escaped
-  UTF-8 holds 3.4 times its code points, and one with no escape holds 1.6 KB.
+- **The worst memory is ten times the code points**, for a fragment of `=` signs that holds an
+  escape: the text is made into octets with each `=` written as three, which `binascii.a2b_qp` needs
+  so that it reads no `=` as an escape. A fragment of 65,536 code points holds 656 KB at the most.
+  One of escaped UTF-8 holds 3.4 times its code points, and one with no escape holds 1.6 KB.
 - **The worst time is a fragment that is made of escapes**, the last of its octets that is a fault
-  coming after all of them: about 1.3 ms for 65,536 code points, twice what the read of the same text
-  costs. A pointer's worst is of `~` signs, one regex step for each, 40 to 76 us at 8,192 code points,
-  and the same as its read.
+  coming after all of them: about 1.3 ms for 65,536 code points, twice what the read of the same
+  text costs. A pointer's worst is of `~` signs, one regex step for each, 40 to 76 us at 8,192 code
+  points, and the same as its read.
 - **A pointer's text is not copied.** A read of a whole `str` holds that `str` itself, and the
   `JsonPointer` is 40 bytes beyond it. A part of a larger text is copied once, and nothing of what
   stands around it.
