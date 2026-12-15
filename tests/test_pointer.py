@@ -98,9 +98,9 @@ def test_the_parent_and_the_child() -> None:
 
 
 def test_writing_and_making_are_not_limited() -> None:
-    tokens = ["\U000000e9" * 100] * 50
+    tokens = ["\U000000e9" * 100] * 100
     pointer = JsonPointer(tokens)
-    assert len(str(pointer).encode()) > 1024 * 9
+    assert len(str(pointer)) > 8192
     assert pointer.tokens == tuple(tokens)
     assert len(pointer.fragment()) > 8192 * 2
     assert JsonPointer.try_parse(str(pointer)) is None

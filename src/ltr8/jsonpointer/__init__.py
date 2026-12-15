@@ -12,7 +12,7 @@ reason and an index, or a ``JsonPointerConstraintError`` that names the length o
 Beside each read is one whose name begins ``try_``, which answers None in place of a refusal, and
 one that answers whether.
 
-A text that is of more than 1,024 octets of UTF-8, or a fragment of more than 8,192, is refused
+A text that is of more than 1,024 code points, or a fragment of more than 8,192, is refused
 before it is read, unless a ``JsonPointerParser`` or a ``JsonPointerFragmentParser`` is made with a
 larger ``max_length``, to 8,192 and 65,536 at most. Writing and making a pointer are not limited.
 """

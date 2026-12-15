@@ -90,7 +90,7 @@ class JsonPointer:
         """
         Reads a pointer's text, RFC 6901 section 3: empty, or each token after a ``/``, with ``~0``
         for ``~`` and ``~1`` for ``/``. Every other code point stands for itself. A lone surrogate
-        is refused. The text is held to the default maximum, 1,024 octets of UTF-8, before any
+        is refused. The text is held to the default maximum, 1,024 code points, before any
         character is read: ``JsonPointerParser`` raises it, to 8,192 at most.
 
         ``pos`` and ``endpos`` read a part of a larger text with no copy of the rest, as
@@ -99,7 +99,7 @@ class JsonPointer:
 
         Raises:
             JsonPointerSyntaxError: if the text is not a pointer.
-            JsonPointerConstraintError: if it is of more octets than the default maximum.
+            JsonPointerConstraintError: if it is of more code points than the default maximum.
             TypeError: if the text is not a ``str``, which bytes are not, or an index is no ``int``.
         """
         return cls._of(read_pointer(text, _POINTER_DEFAULT, pos, endpos))
@@ -127,14 +127,14 @@ class JsonPointer:
         from the rest of a URI: RFC 3986's ``fragment`` production, whose characters are ASCII.
         Each ``%XX`` stands for one octet, of any value, and the octets are the pointer's text in
         UTF-8. A ``#`` is refused as any character the production does not admit is. The text is
-        held to the default maximum, 8,192 octets, which ``JsonPointerFragmentParser`` raises, to
-        65,536 at most.
+        held to the default maximum, 8,192 code points, which ``JsonPointerFragmentParser`` raises,
+        to 65,536 at most.
 
         ``pos`` and ``endpos`` are as ``parse`` takes them.
 
         Raises:
             JsonPointerSyntaxError: if the text is not the fragment of a pointer.
-            JsonPointerConstraintError: if it is of more octets than the default maximum.
+            JsonPointerConstraintError: if it is of more code points than the default maximum.
             TypeError: if the text is not a ``str``, which bytes are not, or an index is no ``int``.
         """
         return cls._of(read_fragment(text, _FRAGMENT_DEFAULT, pos, endpos))
@@ -253,12 +253,12 @@ class _Parser:
 
     @property
     def max_length(self) -> int | None:
-        """The most octets of UTF-8 that was set, or None: then it is the default maximum."""
+        """The most code points that was set, or None: then it is the default."""
         return self._most
 
     @property
     def min_length(self) -> int | None:
-        """The fewest octets of UTF-8 that was set, or None where none is."""
+        """The fewest code points that was set, or None where none is."""
         return self._least
 
     def parse(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> JsonPointer:
@@ -268,7 +268,7 @@ class _Parser:
 
         Raises:
             JsonPointerSyntaxError: if the text is not of the form.
-            JsonPointerConstraintError: if its octets of UTF-8 are a number the options refuse.
+            JsonPointerConstraintError: if its code points are a number the options refuse.
             TypeError: if the text is not a ``str`` or an index is no ``int``.
         """
         return JsonPointer._of(self._read(text, self._limits(), pos, endpos))
@@ -324,17 +324,17 @@ class JsonPointerParser(_Parser):
     Reads a pointer's text as ``JsonPointer.parse`` does, with options on its length. It is
     immutable, so it may be shared between threads, and two of the same options are equal.
 
-    Each option counts the octets of the text's UTF-8, a lone surrogate three, and is judged before
-    any character is read. ``max_length`` is 1,024 where it is not set, and 8,192 is the most it
-    can be. ``min_length`` is 0 where it is not set. The options are refused where one is below 0,
-    where ``max_length`` is above 8,192 and where ``min_length`` is above the ``max_length``, set
-    or by default. A ``max_length`` of 0 admits the empty text alone.
+    Each option counts the code points of the text as written, a lone surrogate one, and is judged
+    before any character is read. ``max_length`` is 1,024 where it is not set, and 8,192 is the
+    most it can be. ``min_length`` is 0 where it is not set. The options are refused where one is
+    below 0, where ``max_length`` is above 8,192 and where ``min_length`` is above the
+    ``max_length``, set or by default. A ``max_length`` of 0 admits the empty text alone.
 
     Every read takes ``pos`` and ``endpos``, as ``JsonPointer.parse`` does, and holds the part
     alone to the options.
 
     Args:
-        max_length: The most octets, or None.
+        max_length: The most code points, or None.
         min_length: The fewest, or None.
 
     Raises:
@@ -354,10 +354,10 @@ class JsonPointerFragmentParser(_Parser):
     """
     Reads a fragment as ``JsonPointer.parse_fragment`` does, with options on its length. As
     ``JsonPointerParser`` is, but the length is that of the fragment as written: ``%C3%A9`` is six
-    octets. ``max_length`` is 8,192 where it is not set, and 65,536 is the most it can be.
+    code points. ``max_length`` is 8,192 where it is not set, and 65,536 is the most it can be.
 
     Args:
-        max_length: The most octets, or None.
+        max_length: The most code points, or None.
         min_length: The fewest, or None.
 
     Raises:

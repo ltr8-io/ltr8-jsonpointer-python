@@ -55,7 +55,7 @@ FAMILIES = {
     "beyond-ascii.json": 508,
     "choice-array-index-bound.json": 16,
     "choice-fragment-input.json": 16,
-    "choice-length-limit.json": 171,
+    "choice-length-limit.json": 185,
     "choice-lone-surrogates.json": 60,
     "escapes.json": 156,
     "first-fault.json": 176,
@@ -71,10 +71,10 @@ FAMILIES = {
     "sampled.json": 300,
     "writes.json": 322,
 }
-TOTAL = 3_889
-SKIPPED = 508
+TOTAL = 3_903
+SKIPPED = 522
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
-CAPABILITIES = {"octets": 508, "lone_surrogates": 122, "ENCODING": 16}
+CAPABILITIES = {"octets": 522, "lone_surrogates": 122, "ENCODING": 16}
 # The port reads a ``str`` alone, and a ``bytes`` text is a ``TypeError``: it lacks ``octets``, and
 # skips the cases of octets. A ``str`` holds a lone surrogate, so it has that, and a token to write
 # that holds one is refused, so it has the writer's ``ENCODING``.
@@ -83,7 +83,7 @@ DECLARED: frozenset[str] = frozenset({"octets"})
 # them, and refuses each.
 BELOW_ZERO = 4
 OPTIONS_REFUSED = 14
-FORMATS_OF_THE_SUITE = {"pointer": 1_820, "fragment": 1_767, "array-index": 302}
+FORMATS_OF_THE_SUITE = {"pointer": 1_827, "fragment": 1_774, "array-index": 302}
 
 # What the hub's README says of the formats.
 

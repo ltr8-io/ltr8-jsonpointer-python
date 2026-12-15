@@ -68,10 +68,10 @@ def test_names_every_public_name() -> None:
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A JSON Pointer | 1,024 | 8,192 |" in PROSE
     assert "| A JSON Pointer as a URI fragment | 8,192 | 65,536 |" in PROSE
-    assert "3,889 cases of 19 files" in PROSE
+    assert "3,903 cases of 19 files" in PROSE
     assert "the 122 cases of a text that holds a lone surrogate" in PROSE
     assert "the 16 of a token to write that holds one" in PROSE
-    assert "runs 3,381 and skips 508" in PROSE
+    assert "runs 3,381 and skips 522" in PROSE
     # The figures are those the library holds.
     assert JsonPointerParser(max_length=8192).max_length == 8192
     assert JsonPointerFragmentParser(max_length=65536).max_length == 65536
@@ -79,15 +79,13 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
         JsonPointerParser(max_length=8193)
     with pytest.raises(ValueError, match="above 65536"):
         JsonPointerFragmentParser(max_length=65537)
-    assert "the text is of more octets of UTF-8 than max_length 1024" in PROSE
-    with pytest.raises(
-        ValueError, match=r"^the text is of more octets of UTF-8 than max_length 1024$"
-    ):
+    assert "the text is of more code points than max_length 1024" in PROSE
+    with pytest.raises(ValueError, match=r"^the text is of more code points than max_length 1024$"):
         JsonPointer.parse("/" + "a" * 1024)
     assert JsonPointer.parse("/" + "a" * 1023)
-    assert "`/" + "\U000000e9" + "` is 3" in PROSE
-    assert len("/\U000000e9".encode()) == 3
-    assert "a lone surrogate counts 3" in PROSE
+    assert "`/" + "\U000000e9" + "` is 2" in PROSE
+    assert len("/\U000000e9") == 2
+    assert "a lone surrogate counts 1" in PROSE
     assert "in a fragment `%C3%A9` is 6" in PROSE
 
 

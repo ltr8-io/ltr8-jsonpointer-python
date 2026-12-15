@@ -188,12 +188,11 @@ def test_options_on_random_texts() -> None:
     assert count == 63_356
 
 
-def test_the_length_is_the_octets_of_the_utf_8_at_each_edge() -> None:
+def test_the_length_is_the_code_points_at_each_edge() -> None:
     for character in ("a", "\U000000e9", "\U000020ac", "\U0001f600", LONE):
-        octets = len(character.encode("utf-8", "surrogatepass"))
         for count in range(1, 6):
             text = "/" + character * count
-            size = 1 + octets * count
+            size = 1 + count
             for most in (size - 1, size, size + 1):
                 for least in (size - 1, size, size + 1):
                     if least > most:
