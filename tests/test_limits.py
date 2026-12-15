@@ -1,6 +1,5 @@
 """The default maxima and their upper bounds, and the cost of a text over them."""
 
-import itertools
 import tracemalloc
 from typing import Any
 
@@ -13,21 +12,19 @@ from ltr8.jsonpointer import (
     JsonPointerParser,
     JsonPointerSyntaxError,
 )
-from ltr8.jsonpointer._length import is_longer_than, is_shorter_than
 from tests import LONE
 
 # The octets of UTF-8 a character takes, and one such character that is neither ``/`` nor ``~``.
 CHARACTERS = {1: "a", 2: "\U000000e9", 3: "\U000020ac", 4: "\U0001f600"}
 
 
-def _pointer(octets: int, width: int = 1) -> str:
-    """A pointer of exactly this many octets of UTF-8, of tokens of characters of this width."""
-    whole, rest = divmod(octets - 1, width)
-    return "/" + CHARACTERS[width] * whole + "a" * rest
+def _pointer(points: int, width: int = 1) -> str:
+    """A pointer of exactly this many code points, of characters of this width in UTF-8."""
+    return "/" + CHARACTERS[width] * (points - 1)
 
 
-def _fragment(octets: int) -> str:
-    return "/" + "a" * (octets - 1)
+def _fragment(points: int) -> str:
+    return "/" + "a" * (points - 1)
 
 
 def _verdict(read: Any, text: str, *arguments: Any) -> str:
@@ -41,7 +38,7 @@ def _verdict(read: Any, text: str, *arguments: Any) -> str:
 
 
 @pytest.mark.parametrize("width", [1, 2, 3, 4])
-def test_the_default_admits_1024_octets_of_a_pointer_and_refuses_one_more(width: int) -> None:
+def test_the_default_admits_1024_code_points_of_a_pointer_and_refuses_one_more(width: int) -> None:
     for read in (JsonPointer.parse, JsonPointerParser().parse):
         assert _verdict(read, _pointer(1024, width)) == "read"
         assert _verdict(read, _pointer(1025, width)) == "MAX_LENGTH"
@@ -50,11 +47,21 @@ def test_the_default_admits_1024_octets_of_a_pointer_and_refuses_one_more(width:
     assert JsonPointer.is_valid(_pointer(1025, width)) is False
 
 
-def test_the_default_admits_8192_octets_of_a_fragment_and_refuses_one_more() -> None:
+def test_a_lone_surrogate_and_a_pair_of_them_are_each_one_code_point() -> None:
+    # A ``str`` holds a high surrogate and a low one after it as two code points.
+    parser = JsonPointerParser(max_length=3)
+    assert _verdict(parser.parse, "/" + LONE * 2) == "ENCODING"
+    assert _verdict(parser.parse, "/" + LONE * 3) == "MAX_LENGTH"
+    assert _verdict(parser.parse, "/\ud83d\ude00") == "ENCODING"
+    assert _verdict(JsonPointerParser(max_length=2).parse, "/\ud83d\ude00") == "MAX_LENGTH"
+    assert _verdict(JsonPointerParser(min_length=4).parse, "/\ud83d\ude00") == "MIN_LENGTH"
+
+
+def test_the_default_admits_8192_code_points_of_a_fragment_and_refuses_one_more() -> None:
     for read in (JsonPointer.parse_fragment, JsonPointerFragmentParser().parse):
         assert _verdict(read, _fragment(8192)) == "read"
         assert _verdict(read, _fragment(8193)) == "MAX_LENGTH"
-    # The length of a fragment is of the text as written: ``%C3%A9`` is six octets.
+    # The length of a fragment is of the text as written: ``%C3%A9`` is six code points.
     admitted = "/" + "%C3%A9" * 1365 + "a" * 1
     assert len(admitted) == 8192
     assert _verdict(JsonPointer.parse_fragment, admitted) == "read"
@@ -62,7 +69,7 @@ def test_the_default_admits_8192_octets_of_a_fragment_and_refuses_one_more() -> 
 
 
 @pytest.mark.parametrize("width", [1, 2, 3, 4])
-def test_the_upper_bound_of_a_pointer_is_8192_octets_and_no_more(width: int) -> None:
+def test_the_upper_bound_of_a_pointer_is_8192_code_points_and_no_more(width: int) -> None:
     parser = JsonPointerParser(max_length=8192)
     assert _verdict(parser.parse, _pointer(8192, width)) == "read"
     assert _verdict(parser.parse, _pointer(8193, width)) == "MAX_LENGTH"
@@ -70,7 +77,7 @@ def test_the_upper_bound_of_a_pointer_is_8192_octets_and_no_more(width: int) -> 
         JsonPointerParser(max_length=8193)
 
 
-def test_the_upper_bound_of_a_fragment_is_65536_octets_and_no_more() -> None:
+def test_the_upper_bound_of_a_fragment_is_65536_code_points_and_no_more() -> None:
     parser = JsonPointerFragmentParser(max_length=65536)
     assert _verdict(parser.parse, _fragment(65536)) == "read"
     assert _verdict(parser.parse, _fragment(65537)) == "MAX_LENGTH"
@@ -119,42 +126,6 @@ def test_a_text_that_breaks_both_options_is_refused_for_the_least() -> None:
     assert _verdict(parser.parse, "/aa") == "read"
 
 
-def test_the_counting_functions_say_whether_and_stop_where_the_rest_changes_nothing() -> None:
-    text = "\U000000e9" * 10
-    # Each character is two octets: 20.
-    for limit, longer in ((19, True), (20, False), (21, False), (40, False), (9, True)):
-        assert is_longer_than(text, 0, 10, limit) is longer
-    for least, shorter in ((20, False), (21, True), (40, True), (41, True), (10, False)):
-        assert is_shorter_than(text, 0, 10, least) is shorter
-    # A range is counted alone, and what stands around it is not.
-    around = "\U0001f600" * 5 + text + "\U0001f600" * 5
-    assert is_longer_than(around, 5, 15, 19)
-    assert not is_longer_than(around, 5, 15, 20)
-    assert is_shorter_than(around, 5, 15, 21)
-    assert not is_shorter_than(around, 5, 15, 20)
-    # A lone surrogate counts three.
-    assert is_longer_than(LONE * 3, 0, 3, 8)
-    assert not is_longer_than(LONE * 3, 0, 3, 9)
-    # The empty range.
-    assert not is_longer_than("", 0, 0, 0)
-    assert not is_shorter_than("", 0, 0, 0)
-    assert is_shorter_than("", 0, 0, 1)
-
-
-def test_the_counting_functions_agree_with_the_encoding_over_every_short_text() -> None:
-    alphabet = ["a", "\U000000e9", "\U000020ac", "\U0001f600", LONE]
-    count = 0
-    for size in range(5):
-        for letters in itertools.product(alphabet, repeat=size):
-            text = "".join(letters)
-            octets = len(text.encode("utf-8", "surrogatepass"))
-            for limit in range(18):
-                assert is_longer_than(text, 0, size, limit) is (octets > limit), (text, limit)
-                assert is_shorter_than(text, 0, size, limit) is (octets < limit), (text, limit)
-            count += 1
-    assert count == sum(5**n for n in range(5))
-
-
 def _peak(run: Any) -> int:
     tracemalloc.start()
     try:
@@ -182,12 +153,12 @@ def test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy() -> No
         assert _peak(lambda text=text: JsonPointer.is_valid_fragment(text)) < 20_000
 
 
-def test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_most() -> None:
-    # The largest a read counts is the limit: 8,192 characters of four octets, encoded once.
+def test_a_text_within_the_limit_beyond_ascii_is_counted_and_copied_nowhere() -> None:
+    # The count of code points is the text's length: nothing is encoded or copied for it.
     text = "/" + "\U0001f600" * 2047 + "a"
-    assert _peak(lambda: JsonPointerParser(max_length=8192).parse(text)) < 8192 * 4 * 2
-    big = "\U000000e9" * 8191
-    assert _peak(lambda: JsonPointerParser(max_length=8192).try_parse("/" + big)) < 8192 * 4 * 2
+    assert _peak(lambda: JsonPointerParser(max_length=8192).parse(text)) < 2048
+    big = "/" + "\U000000e9" * 8191
+    assert _peak(lambda: JsonPointerParser(max_length=8192).try_parse(big)) < 2048
 
 
 def test_the_count_of_a_part_of_a_larger_text_is_the_count_of_the_part() -> None:

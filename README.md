@@ -18,7 +18,9 @@ published at https://ltr8.io.
 ## Requirements
 
 - Python 3.11 or later.
-- No dependencies: the library imports nothing outside the standard library.
+- One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) 1.0 or later
+  in its 1.x line, another ltr8 library. It holds the count of a text's lone surrogates and the
+  judging of a fragment's octets as UTF-8.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
 Nothing is released yet, so there is no package to install. It is imported as `ltr8.jsonpointer`,
@@ -124,7 +126,7 @@ and share it between threads.
 ## Conformance to RFC 6901
 
 The library answers every case that it runs of the project's conformance suite, kept at the hub, at
-the commit its file `SUITE_PIN` names: 3,889 cases of 19 files. It runs 3,381 and skips 508, the
+the commit its file `SUITE_PIN` names: 3,903 cases of 19 files. It runs 3,381 and skips 522, the
 cases of `octets`, a capability this port lacks, since it reads a `str` alone. It runs the 122 cases
 of a text that holds a lone surrogate, as a `str` can, and the 16 of a token to write that holds
 one. Each case is asked of the plain reads, of a parser made with its options or with none, of the
@@ -133,7 +135,7 @@ writer.
 
 ## The limits
 
-Every read is limited in the octets of the UTF-8 of its text, before a character of it is read. The
+Every read is limited in the code points of its text, before a character of it is read. The
 limits are the library's own, and RFC 6901 and RFC 3986 set none.
 
 | What is parsed                                | Default | Upper bound |
@@ -144,8 +146,8 @@ limits are the library's own, and RFC 6901 and RFC 3986 set none.
 - **A text over the default is refused** with a `JsonPointerConstraintError`, whose `constraint` is
   `'MAX_LENGTH'`, and not with a `JsonPointerSyntaxError`: the text is not malformed, the library
   declines it. `parse` raises the two apart. `try_parse` and `is_valid` answer `None` and `False`
-  for both, so a caller who wants to tell them apart reads with `parse`. The message says octets of
-  UTF-8: `the text is of more octets of UTF-8 than max_length 1024`.
+  for both, so a caller who wants to tell them apart reads with `parse`. The message says code points:
+  `the text is of more code points than max_length 1024`.
 - **A caller raises the limit** with a parser, to the upper bound at most:
 
   ```python
@@ -156,12 +158,12 @@ limits are the library's own, and RFC 6901 and RFC 3986 set none.
 
 - **The upper bound is the last.** A `max_length` above it makes no parser, and there is no way to
   say that there is no limit. A text beyond it takes a parser of one's own.
-- **`min_length` counts octets too**, and is refused first. Options that admit nothing are a
+- **`min_length` counts code points too**, and is refused first. Options that admit nothing are a
   `ValueError`: one below 0, a `max_length` above the upper bound, and a `min_length` above the
   `max_length` that is set or the default. A `max_length` of 0 admits the empty text alone.
-- **A character is one to four octets**: `/é` is 3, a lone surrogate counts 3, and in a fragment
-  `%C3%A9` is 6. A text is counted as it is written. A text of ASCII alone is its length, and no
-  other is encoded unless its length in characters is between a quarter of the limit and the limit.
+- **A character is one code point**, whatever its UTF-8: `/é` is 2 and `/😀` is 2, a lone surrogate
+  counts 1, and in a fragment `%C3%A9` is 6. A text is counted as it is written, and a `str` is its
+  code points, so its length is the count and nothing is encoded or copied for it.
 - **The length is judged before any character is read**, so a text that the options refuse is
   refused for that, whatever else is wrong with it.
 - **A read of a range holds the range alone.** What stands around it is no part of its size.
@@ -178,44 +180,44 @@ given. No test of the library holds a clock.
 
 | One read                                                 | Python 3.11 | Python 3.15 | Memory (3.11) |
 | -------------------------------------------------------- | ----------: | ----------: | ------------: |
-| A pointer of 1,024 octets                                | 1.3 us      | 1.0 us      | 288 B         |
-| A pointer of 8,192 octets                                | 3.4 us      | 3.1 us      | 464 B         |
-| The same, `~0` repeated                                  | 41 us       | 44 us       | 1.5 KB        |
-| The same, `é~0` repeated                            | 58 us       | 59 us       | 12.7 KB       |
-| The same, in characters of four octets                   | 8.6 us      | 8.2 us      | 8.7 KB        |
-| A fragment of 8,192 octets                               | 11.7 us     | 10.2 us     | 1.4 KB        |
-| A fragment of 65,536 octets                              | 83 us       | 75 us       | 1.6 KB        |
-| The same, `%C3%A9` repeated (10,922 escapes)             | 0.65 ms     | 0.67 ms     | 219 KB        |
-| The same, `a%41` repeated                                | 0.7 ms      | 0.7 to 1.4 ms | 230 KB      |
-| The same, `=` repeated and a `%41` last                  | 0.95 ms     | 0.93 ms     | 656 KB        |
-| A pointer of 3 characters, from a document of 2 million  | 1.0 us      | 0.7 us      | 284 B         |
-| A text of 100 million characters, refused for its length | 1.1 us      | 1.1 us      | 2 KB          |
+| A pointer of 1,024 code points                           | 1.2 us      | 1.0 us      | 288 B         |
+| A pointer of 8,192 code points                           | 3.3 us      | 3.1 us      | 464 B         |
+| The same, `~0` repeated                                  | 40 us       | 46 us       | 1.5 KB        |
+| The same, `é~0` repeated                                 | 62 us       | 76 us       | 1.5 KB        |
+| The same, of characters of four octets                   | 24 us       | 24 us       | 464 B         |
+| A fragment of 8,192 code points                          | 11.5 us     | 10.3 us     | 1.4 KB        |
+| A fragment of 65,536 code points                         | 85 us       | 76 us       | 1.6 KB        |
+| The same, `%C3%A9` repeated (10,922 escapes)             | 0.66 ms     | 0.73 ms     | 219 KB        |
+| The same, `a%41` repeated                                | 0.74 ms     | 0.75 ms     | 230 KB        |
+| The same, `=` repeated and a `%41` last                  | 0.95 ms     | 0.95 ms     | 656 KB        |
+| A pointer of 3 characters, from a document of 2 million  | 0.9 us      | 0.7 us      | 284 B         |
+| A text of 100 million characters, refused for its length | 1.1 us      | 1.3 us      | 2 KB          |
 
 | The dearest refusal of each kind                                 | Python 3.11 | Python 3.15 | Memory (3.11) |
 | ---------------------------------------------------------------- | ----------: | ----------: | ------------: |
-| A pointer of 8,192 octets, the `~` last                          | 3.8 us      | 3.7 us      | 2.3 KB        |
-| The same, `~0` repeated                                          | 41 us       | 45 us       | 2.3 KB        |
-| The same, `é~0` repeated                                    | 58 us       | 60 us       | 12.7 KB       |
-| The same, a lone surrogate last                                  | 25 us       | 25 us       | 25 KB         |
-| A fragment of 65,536 octets, a character or `%` last             | 70 us       | 57 us       | 2.1 KB        |
-| The same, `a%41` repeated                                        | 0.6 ms      | 0.6 ms      | 2.1 KB        |
-| The same, `%C3%A9` repeated, an octet last that is no UTF-8      | 1.3 ms      | 0.8 ms      | 219 KB        |
-| The same, `%C3%A9` repeated, the `~` last                        | 1.3 ms      | 0.9 ms      | 225 KB        |
+| A pointer of 8,192 code points, the `~` last                     | 3.8 us      | 3.7 us      | 2.3 KB        |
+| The same, `~0` repeated                                          | 42 us       | 45 us       | 2.3 KB        |
+| The same, `é~0` repeated                                         | 63 us       | 76 us       | 2.3 KB        |
+| The same, a lone surrogate last                                  | 22 us       | 23 us       | 2.2 KB        |
+| A fragment of 65,536 code points, a character or `%` last        | 66 us       | 61 us       | 2.1 KB        |
+| The same, `a%41` repeated                                        | 0.58 ms     | 0.6 ms      | 2.1 KB        |
+| The same, `%C3%A9` repeated, a fault of UTF-8 last               | 1.3 ms      | 0.85 ms     | 219 KB        |
+| The same, `%C3%A9` repeated, the `~` last                        | 1.3 ms      | 2.1 ms      | 219 KB        |
 
-- **The worst memory is ten times the octets**, for a fragment of `=` signs that holds an escape:
+- **The worst memory is ten times the code points**, for a fragment of `=` signs that holds an escape:
   the text is made into octets with each `=` written as three, which `binascii.a2b_qp` needs so that
-  it reads no `=` as an escape. A fragment of 65,536 octets holds 656 KB at the most. One of escaped
-  UTF-8 holds 3.4 times its octets, and one with no escape holds 1.6 KB.
+  it reads no `=` as an escape. A fragment of 65,536 code points holds 656 KB at the most. One of escaped
+  UTF-8 holds 3.4 times its code points, and one with no escape holds 1.6 KB.
 - **The worst time is a fragment that is made of escapes**, the last of its octets that is a fault
-  coming after all of them: about 1.3 ms for 65,536 octets, twice what the read of the same text
-  costs. A pointer's worst is of `~` signs, one regex step for each, 41 to 60 us at 8,192 octets,
+  coming after all of them: about 1.3 ms for 65,536 code points, twice what the read of the same text
+  costs. A pointer's worst is of `~` signs, one regex step for each, 40 to 76 us at 8,192 code points,
   and the same as its read.
 - **A pointer's text is not copied.** A read of a whole `str` holds that `str` itself, and the
   `JsonPointer` is 40 bytes beyond it. A part of a larger text is copied once, and nothing of what
   stands around it.
 - **A text of ASCII alone is not looked at for a lone surrogate**: `str.isascii` is answered at
-  once. A text beyond ASCII is encoded once, within the length limit, to be counted, and a lone
-  surrogate is searched for.
+  once. A text beyond ASCII is searched for one, by ltr8-unicode-units, within the length limit and
+  with no copy.
 - **A token of a million digits** is judged in 0.4 ms and holds no memory: no `int` is made of more
   than sixteen digits, so the digit limit of `sys.set_int_max_str_digits` is never met, and
   Python 3.14 and 3.15 keep no block of memory for an `int` that is small.

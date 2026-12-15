@@ -32,17 +32,6 @@ def is_surrogate(code_point: int) -> bool:
     return 0xD800 <= code_point <= 0xDFFF
 
 
-def utf8_size(code_point: int) -> int:
-    """The octets of UTF-8 of a code point, a lone surrogate counting three."""
-    if code_point < 0x80:
-        return 1
-    if code_point < 0x800:
-        return 2
-    if code_point < 0x10000:
-        return 3
-    return 4
-
-
 def encode_utf8(code_point: int) -> list[int]:
     if code_point < 0x80:
         return [code_point]
@@ -165,7 +154,8 @@ def _pointer_layers(text: list[int], positions: list[int]) -> Verdict:
 
 
 def length_of(text: list[int]) -> int:
-    return sum(utf8_size(c) for c in text)
+    """The length of a text: its code points, each lone surrogate one."""
+    return len(text)
 
 
 def read_pointer(

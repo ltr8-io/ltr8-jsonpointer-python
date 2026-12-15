@@ -36,10 +36,10 @@ FRAGMENT = JsonPointerFragmentParser(max_length=65536)
 LAST = chr(0xD800)
 
 
-def _tokens(octets: int, token: str) -> str:
-    """A pointer of tokens of one text, of this many octets of UTF-8 or the nearest below."""
-    size = 1 + len(token.encode("utf-8"))
-    return ("/" + token) * (octets // size)
+def _tokens(points: int, token: str) -> str:
+    """A pointer of tokens of one text, of this many code points or the nearest below."""
+    size = 1 + len(token)
+    return ("/" + token) * (points // size)
 
 
 def _result(call: Callable[[], Any]) -> tuple[str, Any]:
@@ -95,8 +95,8 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
     big_pointer = "/" + "a" * 8191
     tilde_last = "/" + "a" * 8190 + "~"
     surrogate_last = "/" + "a" * 8188 + LAST
-    wide_pointer = "/" + "\U0001f600" * 2047 + "a"
-    wide_tilde = "/" + "\U0001f600" * 2047 + "~"
+    wide_pointer = "/" + "\U0001f600" * 8191
+    wide_tilde = "/" + "\U0001f600" * 8190 + "~"
     fragment = "/" + "a" * 8191
     big_fragment = "/" + "a" * 65535
     character_last = "/" + "a" * 65534 + "#"
@@ -106,45 +106,50 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
     escape_last = "/aaaaaa" + "%C3%A9" * 10_921 + "%7E"
     tildes = "/" + "~0" * 4095 + "a"
     tildes_last = "/" + "~0" * 4095 + "~"
-    wide_tildes = "/" + "\U000000e9~0" * 2047 + "aa"
-    wide_tildes_last = "/" + "\U000000e9~0" * 2047 + "a~"
+    wide_tildes = "/" + "\U000000e9~0" * 2730 + "a"
+    wide_tildes_last = "/" + "\U000000e9~0" * 2730 + "~"
     equals = "/" + "=" * 65532 + "%41"
     interleaved = "/" + "a%41" * 16383 + "aa" + "#"
     interleaved_read = "/" + "a%41" * 16383 + "aa" + "a"
     interleaved_percent = "/" + "a%41" * 16383 + "aa" + "%"
     part = "x" * 1_000_000 + "/ab" + "x" * 1_000_000
     return [
-        ("pointer of 1,024 octets", lambda: JsonPointer.parse(ascii_pointer), read, 20000),
-        ("pointer of 8,192 octets", lambda: POINTER.parse(big_pointer), read, 20000),
+        ("pointer of 1,024 code points", lambda: JsonPointer.parse(ascii_pointer), read, 20000),
+        ("pointer of 8,192 code points", lambda: POINTER.parse(big_pointer), read, 20000),
         (
-            "pointer of 8,192 octets, in characters of four",
+            "pointer of 8,192 code points, in characters of four",
             lambda: POINTER.parse(wide_pointer),
             read,
             20000,
         ),
-        ("fragment of 8,192 octets", lambda: JsonPointer.parse_fragment(fragment), read, 20000),
-        ("fragment of 65,536 octets", lambda: FRAGMENT.parse(big_fragment), read, 5000),
         (
-            "fragment of 65,536 octets, `%C3%A9` repeated",
+            "fragment of 8,192 code points",
+            lambda: JsonPointer.parse_fragment(fragment),
+            read,
+            20000,
+        ),
+        ("fragment of 65,536 code points", lambda: FRAGMENT.parse(big_fragment), read, 5000),
+        (
+            "fragment of 65,536 code points, `%C3%A9` repeated",
             lambda: FRAGMENT.parse(escaped),
             read,
             500,
         ),
-        ("pointer of 8,192 octets, `~0` repeated", lambda: POINTER.parse(tildes), read, 20000),
+        ("pointer of 8,192 code points, `~0` repeated", lambda: POINTER.parse(tildes), read, 20000),
         (
-            "pointer of 8,192 octets, `\u00e9~0` repeated",
+            "pointer of 8,192 code points, `\u00e9~0` repeated",
             lambda: POINTER.parse(wide_tildes),
             read,
             20000,
         ),
         (
-            "fragment of 65,536 octets, `=` repeated, `%41` last",
+            "fragment of 65,536 code points, `=` repeated, `%41` last",
             lambda: FRAGMENT.parse(equals),
             read,
             500,
         ),
         (
-            "fragment of 65,536 octets, `a%41` repeated",
+            "fragment of 65,536 code points, `a%41` repeated",
             lambda: FRAGMENT.parse(interleaved_read),
             read,
             500,
@@ -156,67 +161,67 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
             100000,
         ),
         (
-            "refused: 8,192 octets, the `~` last",
+            "refused: 8,192 code points, the `~` last",
             lambda: POINTER.parse(tilde_last),
             ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
-            "refused: 8,192 octets, `~0` repeated, the `~` last",
+            "refused: 8,192 code points, `~0` repeated, the `~` last",
             lambda: POINTER.parse(tildes_last),
             ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
-            "refused: 8,192 octets, `\u00e9~0` repeated, the `~` last",
+            "refused: 8,192 code points, `\u00e9~0` repeated, the `~` last",
             lambda: POINTER.parse(wide_tildes_last),
-            ("refused", ("ESCAPE", 6143)),
+            ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
-            "refused: fragment of 65,536 octets, `a%41` repeated, a `#` last",
+            "refused: fragment of 65,536 code points, `a%41` repeated, a `#` last",
             lambda: FRAGMENT.parse(interleaved),
             ("refused", ("CHARACTER", 65535)),
             500,
         ),
         (
-            "refused: fragment of 65,536 octets, `a%41` repeated, a `%` last",
+            "refused: fragment of 65,536 code points, `a%41` repeated, a `%` last",
             lambda: FRAGMENT.parse(interleaved_percent),
             ("refused", ("PERCENT", 65535)),
             500,
         ),
         (
-            "refused: 8,192 octets, a lone surrogate last",
+            "refused: 8,192 code points, a lone surrogate last",
             lambda: POINTER.parse(surrogate_last),
             ("refused", ("ENCODING", 8189)),
             20000,
         ),
         (
-            "refused: 8,192 octets, in characters of four, the `~` last",
+            "refused: 8,192 code points, in characters of four, the `~` last",
             lambda: POINTER.parse(wide_tilde),
-            ("refused", ("ESCAPE", 2048)),
+            ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
-            "refused: fragment of 65,536 octets, a character last",
+            "refused: fragment of 65,536 code points, a character last",
             lambda: FRAGMENT.parse(character_last),
             ("refused", ("CHARACTER", 65535)),
             5000,
         ),
         (
-            "refused: fragment of 65,536 octets, a `%` last",
+            "refused: fragment of 65,536 code points, a `%` last",
             lambda: FRAGMENT.parse(percent_last),
             ("refused", ("PERCENT", 65535)),
             5000,
         ),
         (
-            "refused: fragment of 65,536 octets, `%C3%A9` repeated, an octet last that is no UTF-8",
+            "refused: fragment of 65,536 code points, `%C3%A9` repeated, a fault of UTF-8 last",
             lambda: FRAGMENT.parse(octet_last),
             ("refused", ("ENCODING", 65530)),
             500,
         ),
         (
-            "refused: fragment of 65,536 octets, `%C3%A9` repeated, the `~` last",
+            "refused: fragment of 65,536 code points, `%C3%A9` repeated, the `~` last",
             lambda: FRAGMENT.parse(escape_last),
             ("refused", ("ESCAPE", 65533)),
             500,

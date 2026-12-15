@@ -104,7 +104,7 @@ def test_the_messages_of_each_kind_of_refusal_are_these() -> None:
 
 
 def test_the_message_of_a_constraint_is_as_stated_and_quotes_no_text() -> None:
-    long = "/" + "\U000000e9" * 600
+    long = "/" + "\U000000e9" * 1100
     cases = [
         (JsonPointerParser(max_length=10).parse, BEFORE + long, "MAX_LENGTH", "max_length 10"),
         (JsonPointerParser(max_length=0).parse, "/\U0001f600", "MAX_LENGTH", "max_length 0"),
@@ -119,7 +119,7 @@ def test_the_message_of_a_constraint_is_as_stated_and_quotes_no_text() -> None:
         assert isinstance(error, JsonPointerConstraintError)
         assert error.constraint == constraint
         more = "more" if constraint == "MAX_LENGTH" else "fewer"
-        message = f"the text is of {more} octets of UTF-8 than {option}"
+        message = f"the text is of {more} code points than {option}"
         assert str(error) == message
         assert error.args == (message, constraint)
         assert not hasattr(error, "index")
@@ -285,3 +285,45 @@ def test_the_traceback_holds_the_text_and_is_let_go_of_by_with_traceback() -> No
     error = caught.value
     assert error.__traceback__ is not None
     assert error.with_traceback(None).__traceback__ is None
+
+
+def test_every_refusing_path_holds_nothing_of_the_text() -> None:
+    # A text of a distinctive piece, refused on each path: for each reason, each constraint, the
+    # fragment's octets that ltr8-unicode-units judges, a range of a larger text, and the parsers.
+    piece = "q\U0001f600\U000000e9Z"
+    parse, fragment = JsonPointer.parse, JsonPointer.parse_fragment
+    paths: list[tuple[Any, str, tuple[int, ...]]] = [
+        (parse, "/" + piece + LONE, ()),
+        (parse, piece, ()),
+        (parse, "/" + piece + "~", ()),
+        (parse, "/" + piece * 400, ()),
+        (parse, BEFORE + "/" + piece + "~", (START,)),
+        (fragment, "/" + piece, ()),
+        (fragment, "/" + piece[:1] + "%", ()),
+        (fragment, "/a%C3%28" + "%41", ()),
+        (fragment, "/a%80", ()),
+        (fragment, "/a%E2%82", ()),
+        (fragment, "/qZ%7E", ()),
+        (fragment, "q" + "Z" * 9000, ()),
+        (JsonPointerParser(max_length=3).parse, "/" + piece, ()),
+        (JsonPointerParser(min_length=40).parse, "/" + piece, ()),
+        (JsonPointerFragmentParser(max_length=3).parse, "/qZqZ", ()),
+        (JsonPointerFragmentParser(min_length=40).parse, "/qZ", ()),
+    ]
+    for read, text, arguments in paths:
+        error = _refusal(read, text, *arguments)
+        held = [*vars(error).values(), *error.args, error.__cause__, error.__context__]
+        assert error.__cause__ is None
+        assert error.__context__ is None
+        assert not getattr(error, "__notes__", None)
+        # What is held is the message, the reason or the constraint, and an index: no text.
+        named = {str(error), getattr(error, "reason", None), getattr(error, "constraint", None)}
+        for value in held:
+            assert value is None or isinstance(value, int) or value in named, (text, value)
+        # No three characters of the text are in the message, as it was or as UTF-8's Latin-1.
+        shown = str(error)
+        for start in range(max(0, len(text) - 2)):
+            if text[start : start + 3].isascii() and set(text[start : start + 3]) <= set("/ ~%"):
+                continue
+            assert text[start : start + 3] not in shown
+        assert not set(shown) & set("\U0001f600\U000000e9Z\U0000ff21")

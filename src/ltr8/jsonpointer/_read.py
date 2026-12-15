@@ -9,16 +9,15 @@ import sys
 from operator import index
 from typing import NamedTuple
 
+from ltr8.unicode_units import Utf8SyntaxError, decode_utf8, lone_surrogate_index
+
 from ._errors import Constraint, JsonPointerConstraintError, JsonPointerSyntaxError, Reason
-from ._length import is_longer_than, is_shorter_than
 
 POINTER_MAX = 1024
 POINTER_UPPER = 8 * POINTER_MAX
 FRAGMENT_MAX = 8192
 FRAGMENT_UPPER = 8 * FRAGMENT_MAX
 
-# A lone surrogate, which a ``str`` can hold and no UTF-8 encodes.
-_SURROGATE = re.compile(r"[\ud800-\udfff]")
 # A ``~`` that no ``0`` or ``1`` follows, the end of the text included.
 _BAD_ESCAPE = re.compile(r"~(?![01])")
 _BAD_ESCAPE_OCTETS = re.compile(rb"~(?![01])")
@@ -32,7 +31,7 @@ _UNSAFE = re.compile(rb"[^A-Za-z0-9\-._~!$&'()*+,;=:@/?]")
 
 
 class Limits(NamedTuple):
-    """The length a read admits, in octets of UTF-8. They are already admitted."""
+    """The length a read admits, in code points of the text as written, already admitted."""
 
     least: int
     most: int
@@ -54,7 +53,7 @@ def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
 def read_pointer(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxsize) -> str:
     """The text of the pointer that the range of the text is, or the refusal of it."""
     start, end = span(text, pos, endpos)
-    _judge_length(text, start, end, limits)
+    _judge_length(start, end, limits)
     _judge_pointer(text, start, end)
     return _part(text, start, end)
 
@@ -62,7 +61,7 @@ def read_pointer(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxs
 def read_fragment(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxsize) -> str:
     """The text of the pointer that the range of the text is a fragment of, or the refusal."""
     start, end = span(text, pos, endpos)
-    _judge_length(text, start, end, limits)
+    _judge_length(start, end, limits)
     grammar = _FRAGMENT.match(text, start, end)
     if grammar is None:
         raise AssertionError("a run that may be empty did not match")
@@ -79,12 +78,12 @@ def read_fragment(text: str, limits: Limits, pos: int = 0, endpos: int = sys.max
     decoded = ""
     fault = -1
     try:
-        decoded = octets.decode("utf-8")
-    except UnicodeDecodeError as error:
-        fault = error.start
+        decoded = decode_utf8(octets)
+    except Utf8SyntaxError as error:
+        fault = error.index
     if fault >= 0:
-        # Raised outside the ``except`` block, so that the error has no ``__context__``: that holds
-        # the octets, which are the text.
+        # Raised outside the ``except`` block, so that the error has no ``__context__`` and holds
+        # nothing of the text.
         raise _syntax("ENCODING", start + _written_at(fragment, fault))
     if octets and octets[0] != 0x2F:
         raise _syntax("START", start)
@@ -111,20 +110,21 @@ def _part(text: str, start: int, end: int) -> str:
     return str.__getitem__(text, slice(start, end))
 
 
-def _judge_length(text: str, start: int, end: int, limits: Limits) -> None:
-    # The least is judged first, and before any character of the text is looked at.
-    if is_shorter_than(text, start, end, limits.least):
+def _judge_length(start: int, end: int, limits: Limits) -> None:
+    # A ``str`` is its code points, and the range is their count. The least is judged first, and
+    # before any character of the text is looked at.
+    if end - start < limits.least:
         raise _constraint("MIN_LENGTH", limits.least)
-    if is_longer_than(text, start, end, limits.most):
+    if end - start > limits.most:
         raise _constraint("MAX_LENGTH", limits.most)
 
 
 def _judge_pointer(text: str, start: int, end: int) -> None:
     # A text of ASCII alone, which ``str.isascii`` says at once, holds no surrogate to look for.
     if not str.isascii(text):
-        lone = _SURROGATE.search(text, start, end)
+        lone = lone_surrogate_index(text, start, end)
         if lone is not None:
-            raise _syntax("ENCODING", lone.start())
+            raise _syntax("ENCODING", lone)
     if start < end and not str.startswith(text, "/", start, end):
         raise _syntax("START", start)
     bad = _BAD_ESCAPE.search(text, start, end)
@@ -183,7 +183,7 @@ _MESSAGES: dict[Reason, str] = {
 
 def _constraint(name: Constraint, limit: int) -> JsonPointerConstraintError:
     if name == "MIN_LENGTH":
-        message = f"the text is of fewer octets of UTF-8 than min_length {limit}"
+        message = f"the text is of fewer code points than min_length {limit}"
     else:
-        message = f"the text is of more octets of UTF-8 than max_length {limit}"
+        message = f"the text is of more code points than max_length {limit}"
     return JsonPointerConstraintError(message, name)

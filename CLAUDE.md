@@ -1,12 +1,12 @@
 # ltr8-jsonpointer — RFC 6901 JSON Pointer
 
-A Python library, `ltr8.jsonpointer`. It depends on nothing. Every module but `__init__.py` is
+A Python library, `ltr8.jsonpointer`. It depends on one library, ltr8-unicode-units, and on nothing
+outside the ltr8 family. Every module but `__init__.py` is
 private:
 
 | File | What it holds |
 |---|---|
-| `_read.py` | The read: the range that `pos` and `endpos` give, the options and their judgement of the length, the layers of what is judged, the octets of a fragment, and the refusal of a text |
-| `_length.py` | The length of a range of a text in octets of UTF-8, asked as "more than" and "fewer than", and stopping where the rest changes nothing |
+| `_read.py` | The read: the range that `pos` and `endpos` give, the options and their judgement of the length in code points, the layers of what is judged, the octets of a fragment, and the refusal of a text |
 | `_tokens.py` | `is_array_index`, `array_index` and `is_after_last`, over the token as text |
 | `_pointer.py` | `JsonPointer`, with the writer of a pointer and of a fragment, and the parsers `JsonPointerParser` and `JsonPointerFragmentParser` |
 | `_errors.py` | The refusals and the types of their values |
@@ -15,7 +15,8 @@ private:
 Python has no type for a pointer. Its tokens are made from the text when asked, and are never held.
 The text is a `str`, and no read takes `bytes`. The port reads the grammar itself, since the host's
 nearest readers read more than RFC 6901 does (`tests/test_host.py` runs each). The host is used for
-what it does exactly: `bytes.decode("utf-8")` judges an octet sequence, `binascii.a2b_qp` turns the
+what it does exactly: ltr8-unicode-units judges an octet sequence as UTF-8 and finds a text's
+first lone surrogate, `binascii.a2b_qp` turns the
 escapes of a fragment into octets, and the tests hold each to Table 3-7 of the Unicode Standard and
 to `urllib.parse`.
 
@@ -32,7 +33,7 @@ describes the flow across repositories. The hub holds what every port shares:
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets`, and 508 cases are skipped;
+  port lacks. This port lacks `octets`, and 522 cases are skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
 Three of the project's rules bear on every change here:
@@ -125,8 +126,8 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 
 ## Conventions
 
-- Python 3.11, and no runtime dependency. The dev tools are the `dev` dependency group, each pinned
-  exactly.
+- Python 3.11, and one runtime dependency, `ltr8-unicode-units>=1.0,<2`. The `dev` dependency group
+  holds the dev tools, each pinned exactly, and ltr8-unicode-units at 1.0.0, the floor of the range.
 - `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
 - **A comment says why, never what.** Present tense, current contract. The public surface is the one
   place a docstring says what.
@@ -147,8 +148,8 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 3,889 at the pin, of which 3,381 are run and
-  508, the cases of `octets`, are skipped (the port lacks that capability), with the count of each
+- **Every case of the suite is asked, and passes**: 3,903 at the pin, of which 3,381 are run and
+  522, the cases of `octets`, are skipped (the port lacks that capability), with the count of each
   file asserted (`test_conformance_suite.py::test_answers_every_case` and
   `::test_asks_every_case_there_is`). Each is asked of the plain read, of a parser made with its
   options or with none, of the read that answers None, of the one that answers whether, of a range
@@ -183,17 +184,17 @@ broken.
   random texts, with options and with a range (`test_differential.py`). The index of a fault in a
   long fragment of escapes is held as well
   (`::test_a_fault_in_a_long_fragment_of_escapes_is_found_where_the_second_reading_finds_it`).
-- **The length is the octets of the UTF-8 of the text as written, judged before any character is
+- **The length is the code points of the text as written, judged before any character is
   read**, the least first (`test_limits.py::test_the_length_is_judged_before_any_character_is_read`,
   `::test_a_text_that_breaks_both_options_is_refused_for_the_least`,
-  `test_options.py::test_a_text_is_counted_in_the_octets_of_its_utf_8`). A lone surrogate counts 3,
-  and a fragment's `%C3%A9` counts 6.
+  `test_options.py::test_a_text_is_counted_in_its_code_points`). A lone surrogate counts 1, however
+  many octets a character takes, and a fragment's `%C3%A9` counts 6.
 - **The defaults and the upper bounds are 1,024 and 8,192 for a pointer, 8,192 and 65,536 for a
-  fragment**, each read and refused one octet beyond
-  (`test_limits.py::test_the_default_admits_1024_octets_of_a_pointer_and_refuses_one_more`,
-  `::test_the_default_admits_8192_octets_of_a_fragment_and_refuses_one_more`,
-  `::test_the_upper_bound_of_a_pointer_is_8192_octets_and_no_more`,
-  `::test_the_upper_bound_of_a_fragment_is_65536_octets_and_no_more`). Options that admit nothing
+  fragment**, each read and refused one code point beyond
+  (`test_limits.py::test_the_default_admits_1024_code_points_of_a_pointer_and_refuses_one_more`,
+  `::test_the_default_admits_8192_code_points_of_a_fragment_and_refuses_one_more`,
+  `::test_the_upper_bound_of_a_pointer_is_8192_code_points_and_no_more`,
+  `::test_the_upper_bound_of_a_fragment_is_65536_code_points_and_no_more`). Options that admit nothing
   make no parser, each rule once, with its message (`test_options.py::
   test_options_that_admit_nothing_make_no_parser_each_rule_once_with_its_message`).
 - **A text over the limit is refused without a look at it or a copy of it**, whatever its size
@@ -295,11 +296,10 @@ broken.
 These are this port's own choices, in Python's idiom.
 
 - The value is `JsonPointer`, of the one text. Its `tokens` are a new tuple on each call. A `bytes`
-  text is a `TypeError`, so the port reads no octets: it lacks the capability `octets`, 508 cases
+  text is a `TypeError`, so the port reads no octets: it lacks the capability `octets`, 522 cases
   are skipped, and the 122 of a lone surrogate are run.
-- An index, `pos` and `endpos` count code points. The length of a text is the octets of its UTF-8:
-  a text of ASCII is its length, a text that cannot exceed the limit by its size is not counted, and
-  any other is encoded once, with `surrogatepass`, so that a lone surrogate counts three.
+- An index, `pos` and `endpos` count code points. The length of a text is its code points, a lone
+  surrogate one: the range `pos` and `endpos` give is its length, and no text is encoded for it.
 - An option is unset where it is `None`, and a 0 is a number. A parser that was given the default
   is not equal to one that was given nothing.
 - The reasons and constraints are strings, `Reason` and `Constraint`, the suite's, and a constraint

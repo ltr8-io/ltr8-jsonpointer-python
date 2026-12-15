@@ -149,7 +149,7 @@ def test_a_parser_is_immutable(parser: Any) -> None:
 
 
 def test_the_options_are_judged_before_any_character_and_the_least_first() -> None:
-    # ``/~`` is refused for its escape, and is of two octets.
+    # ``/~`` is refused for its escape, and is of two code points.
     assert JsonPointer.try_parse("/~") is None
     parser = JsonPointerParser(max_length=1)
     with pytest.raises(ValueError, match=r"max_length 1$"):
@@ -177,17 +177,12 @@ def _verdict(parser: Any, text: str) -> str:
     return "read"
 
 
-def test_a_text_is_counted_in_the_octets_of_its_utf_8() -> None:
-    # Of 1, 2, 3 and 4 octets, and a lone surrogate, which counts three and is then no text.
-    for character, octets in (
-        ("a", 1),
-        ("\U000000e9", 2),
-        ("\U000020ac", 3),
-        ("\U0001f600", 4),
-        (LONE, 3),
-    ):
+def test_a_text_is_counted_in_its_code_points() -> None:
+    # Of 1, 2, 3 and 4 octets, and a lone surrogate, which is one and is then no text: each counts
+    # one, however many octets its UTF-8 takes.
+    for character in ("a", "\U000000e9", "\U000020ac", "\U0001f600", LONE):
         text = "/" + character * 4
-        size = 1 + 4 * octets
+        size = 5
         read = "ENCODING" if character == LONE else "read"
         assert _verdict(JsonPointerParser(max_length=size - 1), text) == "MAX_LENGTH"
         assert _verdict(JsonPointerParser(max_length=size), text) == read
