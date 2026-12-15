@@ -194,8 +194,8 @@ broken.
   (`test_limits.py::test_the_default_admits_1024_code_points_of_a_pointer_and_refuses_one_more`,
   `::test_the_default_admits_8192_code_points_of_a_fragment_and_refuses_one_more`,
   `::test_the_upper_bound_of_a_pointer_is_8192_code_points_and_no_more`,
-  `::test_the_upper_bound_of_a_fragment_is_65536_code_points_and_no_more`). Options that admit nothing
-  make no parser, each rule once, with its message (`test_options.py::
+  `::test_the_upper_bound_of_a_fragment_is_65536_code_points_and_no_more`). Options that admit
+  nothing make no parser, each rule once, with its message (`test_options.py::
   test_options_that_admit_nothing_make_no_parser_each_rule_once_with_its_message`).
 - **A text over the limit is refused without a look at it or a copy of it**, whatever its size
   (`test_limits.py::test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy`), and a
