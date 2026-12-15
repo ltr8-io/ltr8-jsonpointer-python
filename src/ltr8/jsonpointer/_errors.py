@@ -2,7 +2,9 @@
 
 from typing import Literal, TypeAlias
 
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 Reason: TypeAlias = Literal["CHARACTER", "PERCENT", "ENCODING", "START", "ESCAPE"]
+# A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal["MIN_LENGTH", "MAX_LENGTH"]
 
 

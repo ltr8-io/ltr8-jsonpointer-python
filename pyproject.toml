@@ -7,6 +7,7 @@ name = "ltr8-jsonpointer"
 version = "0.0.0.dev0"
 description = "A strict reader and writer of JSON Pointer, RFC 6901, as text and as a URI fragment."
 readme = "README.md"
+authors = [{ name = "David Ryan", email = "oobles@users.noreply.github.com" }]
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
