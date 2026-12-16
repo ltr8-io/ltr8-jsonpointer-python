@@ -7,10 +7,10 @@ none: it holds the one text of its tokens. ``JsonPointer.parse`` reads a text st
 ``JsonPointer.parse_fragment`` a fragment, without its ``#``. Neither evaluates a pointer against a
 document, which is an application's.
 
-A refusal is a ``JsonPointerError``, which is a ``ValueError``: a ``JsonPointerSyntaxError`` with a
-reason and an index, or a ``JsonPointerConstraintError`` that names the length option broken.
-Beside each read is one whose name begins ``try_``, which answers None in place of a refusal, and
-one that answers whether.
+A refusal is a ``JsonPointerParserError``, which is a ``ValueError``: a
+``JsonPointerSyntaxError`` with a reason and an index, or a ``JsonPointerConstraintError`` that
+names the length option broken. Beside each read is one whose name begins ``try_``, which answers
+None in place of a refusal, and one that answers whether.
 
 A text that is of more than 1,024 code points, or a fragment of more than 8,192, is refused
 before it is read, unless a ``JsonPointerParser`` or a ``JsonPointerFragmentParser`` is made with a
@@ -20,7 +20,7 @@ larger ``max_length``, to 8,192 and 65,536 at most. Writing and making a pointer
 from ._errors import (
     Constraint,
     JsonPointerConstraintError,
-    JsonPointerError,
+    JsonPointerParserError,
     JsonPointerSyntaxError,
     Reason,
 )
@@ -31,9 +31,9 @@ __all__ = [
     "Constraint",
     "JsonPointer",
     "JsonPointerConstraintError",
-    "JsonPointerError",
     "JsonPointerFragmentParser",
     "JsonPointerParser",
+    "JsonPointerParserError",
     "JsonPointerSyntaxError",
     "Reason",
     "array_index",
@@ -45,7 +45,7 @@ __all__ = [
 for _public in (
     JsonPointer,
     JsonPointerConstraintError,
-    JsonPointerError,
+    JsonPointerParserError,
     JsonPointerFragmentParser,
     JsonPointerParser,
     JsonPointerSyntaxError,

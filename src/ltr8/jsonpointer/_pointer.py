@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from functools import partial
 from typing import Any, Self, final
 
-from ._errors import JsonPointerError
+from ._errors import JsonPointerParserError
 from ._read import (
     FRAGMENT_MAX,
     FRAGMENT_UPPER,
@@ -112,7 +112,7 @@ class JsonPointer:
         """
         try:
             return cls._of(read_pointer(text, _POINTER_DEFAULT, pos, endpos))
-        except JsonPointerError:
+        except JsonPointerParserError:
             return None
 
     @classmethod
@@ -146,7 +146,7 @@ class JsonPointer:
         """As ``parse_fragment``, with None in place of either refusal. A wrong type raises."""
         try:
             return cls._of(read_fragment(text, _FRAGMENT_DEFAULT, pos, endpos))
-        except JsonPointerError:
+        except JsonPointerParserError:
             return None
 
     @classmethod
@@ -279,7 +279,7 @@ class _Parser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return JsonPointer._of(self._read(text, self._limits(), pos, endpos))
-        except JsonPointerError:
+        except JsonPointerParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:

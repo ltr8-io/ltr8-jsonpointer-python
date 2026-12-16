@@ -24,9 +24,9 @@ import pytest
 from ltr8.jsonpointer import (
     JsonPointer,
     JsonPointerConstraintError,
-    JsonPointerError,
     JsonPointerFragmentParser,
     JsonPointerParser,
+    JsonPointerParserError,
     JsonPointerSyntaxError,
     array_index,
     is_after_last,
@@ -267,7 +267,7 @@ def _judge_value(case: Case) -> list[str]:
     try:
         pointer = JsonPointer(tokens)
         written = pointer.fragment() if fragment else str(pointer)
-    except JsonPointerError as error:
+    except JsonPointerParserError as error:
         return [f"value: refused for {error!r}, and the case writes {case.outcome.text!a}"]
     except Exception as error:  # whatever else is raised fails the case, and not the run
         return [f"value: raised {error!r}"]
