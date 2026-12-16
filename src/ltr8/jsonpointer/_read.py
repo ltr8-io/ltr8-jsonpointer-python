@@ -186,4 +186,4 @@ def _constraint(name: Constraint, limit: int) -> JsonPointerConstraintError:
         message = f"the text is of fewer code points than min_length {limit}"
     else:
         message = f"the text is of more code points than max_length {limit}"
-    return JsonPointerConstraintError(message, name)
+    return JsonPointerConstraintError(message, name, limit)

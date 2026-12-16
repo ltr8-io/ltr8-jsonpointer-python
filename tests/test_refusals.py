@@ -13,9 +13,9 @@ import pytest
 from ltr8.jsonpointer import (
     JsonPointer,
     JsonPointerConstraintError,
-    JsonPointerError,
     JsonPointerFragmentParser,
     JsonPointerParser,
+    JsonPointerParserError,
     JsonPointerSyntaxError,
 )
 from tests import LONE
@@ -28,8 +28,8 @@ START = len(BEFORE)
 SECRET = f"\U000000e9\U0001f600\U0000ff21\n\x00{LONE}"
 
 
-def _refusal(read: Any, text: str, *arguments: int) -> JsonPointerError:
-    with pytest.raises(JsonPointerError) as caught:
+def _refusal(read: Any, text: str, *arguments: int) -> JsonPointerParserError:
+    with pytest.raises(JsonPointerParserError) as caught:
         read(text, *arguments)
     return caught.value
 
@@ -121,17 +121,19 @@ def test_the_message_of_a_constraint_is_as_stated_and_quotes_no_text() -> None:
         more = "more" if constraint == "MAX_LENGTH" else "fewer"
         message = f"the text is of {more} code points than {option}"
         assert str(error) == message
-        assert error.args == (message, constraint)
+        # The bound is the figure of the option, and no part of the text.
+        assert error.bound == int(option.rsplit(" ", 1)[1])
+        assert error.args == (message, constraint, error.bound)
         assert not hasattr(error, "index")
         assert not set(str(error)) & set(SECRET)
 
 
 def test_the_error_types() -> None:
-    assert issubclass(JsonPointerSyntaxError, JsonPointerError)
-    assert issubclass(JsonPointerConstraintError, JsonPointerError)
-    assert issubclass(JsonPointerError, ValueError)
-    assert JsonPointerSyntaxError.__mro__[1] is JsonPointerError
-    assert JsonPointerConstraintError.__mro__[1] is JsonPointerError
+    assert issubclass(JsonPointerSyntaxError, JsonPointerParserError)
+    assert issubclass(JsonPointerConstraintError, JsonPointerParserError)
+    assert issubclass(JsonPointerParserError, ValueError)
+    assert JsonPointerSyntaxError.__mro__[1] is JsonPointerParserError
+    assert JsonPointerConstraintError.__mro__[1] is JsonPointerParserError
 
 
 def _all_refusals() -> Iterator[ValueError]:
@@ -265,7 +267,7 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
             (JsonPointer.parse_fragment, "/%"),
             (JsonPointerParser(max_length=1).parse, "/ab"),
         ):
-            with pytest.raises(JsonPointerError):
+            with pytest.raises(JsonPointerParserError):
                 read(text)
             assert gc.collect() == 0, text
         with pytest.raises(ValueError, match="lone surrogate"):
@@ -280,7 +282,7 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
 
 def test_the_traceback_holds_the_text_and_is_let_go_of_by_with_traceback() -> None:
     text = "/" * 3 + "~"
-    with pytest.raises(JsonPointerError) as caught:
+    with pytest.raises(JsonPointerParserError) as caught:
         JsonPointer.parse(text)
     error = caught.value
     assert error.__traceback__ is not None

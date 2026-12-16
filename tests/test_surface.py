@@ -27,9 +27,9 @@ def test_publishes_these_names() -> None:
         "Constraint",
         "JsonPointer",
         "JsonPointerConstraintError",
-        "JsonPointerError",
         "JsonPointerFragmentParser",
         "JsonPointerParser",
+        "JsonPointerParserError",
         "JsonPointerSyntaxError",
         "Reason",
         *FUNCTIONS,
@@ -49,12 +49,13 @@ def test_publishes_these_members() -> None:
         "index": int,
     }
     assert inspect.get_annotations(library.JsonPointerConstraintError) == {
-        "constraint": library.Constraint
+        "constraint": library.Constraint,
+        "bound": int | None,
     }
-    assert _public(library.JsonPointerError) == ["add_note", "args", "with_traceback"]
-    assert library.JsonPointerSyntaxError.__mro__[1] is library.JsonPointerError
-    assert library.JsonPointerConstraintError.__mro__[1] is library.JsonPointerError
-    assert library.JsonPointerError.__mro__[1] is ValueError
+    assert _public(library.JsonPointerParserError) == ["add_note", "args", "with_traceback"]
+    assert library.JsonPointerSyntaxError.__mro__[1] is library.JsonPointerParserError
+    assert library.JsonPointerConstraintError.__mro__[1] is library.JsonPointerParserError
+    assert library.JsonPointerParserError.__mro__[1] is ValueError
     assert JsonPointer.__slots__ == ("_text",)
     assert JsonPointer.__mro__ == (JsonPointer, object)
 

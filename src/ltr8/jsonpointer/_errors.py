@@ -8,14 +8,14 @@ Reason: TypeAlias = Literal["CHARACTER", "PERCENT", "ENCODING", "START", "ESCAPE
 Constraint: TypeAlias = Literal["MIN_LENGTH", "MAX_LENGTH"]
 
 
-class JsonPointerError(ValueError):
+class JsonPointerParserError(ValueError):
     """
     Raised by every read that refuses a text. It is always a ``JsonPointerSyntaxError`` or a
     ``JsonPointerConstraintError``.
     """
 
 
-class JsonPointerSyntaxError(JsonPointerError):
+class JsonPointerSyntaxError(JsonPointerParserError):
     """
     Raised when a text is not a JSON Pointer or a fragment of one.
 
@@ -55,22 +55,27 @@ class JsonPointerSyntaxError(JsonPointerError):
         return str(self.args[0])
 
 
-class JsonPointerConstraintError(JsonPointerError):
+class JsonPointerConstraintError(JsonPointerParserError):
     """
-    Raised when the octets of a text's UTF-8 are fewer than the ``min_length`` of a parser, or more
+    Raised when a text's code points are fewer than the ``min_length`` of a parser, or more
     than its ``max_length``, or than the default maximum where none is set. The text is not
     malformed and is not read: it has no index.
 
     Attributes:
         constraint: The option broken, ``'MIN_LENGTH'`` or ``'MAX_LENGTH'``. ``'MAX_LENGTH'`` is
             also the default maximum, where no option is set.
+        bound: The figure the text's length was held to, in code points, an ``int``, for
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
+            bound and nothing of the text.
     """
 
     constraint: Constraint
+    bound: int | None
 
-    def __init__(self, message: str, constraint: Constraint) -> None:
-        super().__init__(message, constraint)
+    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+        super().__init__(message, constraint, bound)
         self.constraint = constraint
+        self.bound = bound
 
     def __str__(self) -> str:
         return str(self.args[0])

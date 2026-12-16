@@ -7,6 +7,13 @@ every port; its patch is this port's own.
 
 ### Changed
 
+- **The base of every refusal is `JsonPointerParserError`**, a `ValueError`, named after the parser
+  that raises it, and no longer `JsonPointerError`. It is a `JsonPointerSyntaxError` or a
+  `JsonPointerConstraintError`, and no other; a later version may add a kind, so a caller keeps a
+  default arm. The conformance suite is pinned to hub commit `2ef1b80`
+  ([ltr8-io/ltr8-jsonpointer#42](https://github.com/ltr8-io/ltr8-jsonpointer/issues/42)).
+- **A `JsonPointerConstraintError` carries `bound`**, the figure the text's length was held to, in
+  code points, an `int`. It is the bound and nothing of the text.
 - The length limits count code points, as the owner ruled, and no longer the octets of the text's
   UTF-8. The figures are the same: a pointer's default is 1,024 and its upper bound 8,192, and a
   fragment's are 8,192 and 65,536. A text of characters beyond ASCII that was over a `max_length` in

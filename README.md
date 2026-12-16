@@ -114,8 +114,8 @@ Everything is in `ltr8.jsonpointer`. The text is positional only, and each optio
 | Whether a token is an array index, and its value    | `is_array_index(token, /)`, `array_index(token, /)`             |
 | Whether a token is `-`                              | `is_after_last(token, /)`                                       |
 | A text that is no pointer or fragment               | `JsonPointerSyntaxError`: `reason`, `index`                     |
-| A text of a length the options refuse               | `JsonPointerConstraintError`: `constraint`                      |
-| Either of them                                      | `JsonPointerError`, a `ValueError`                              |
+| A text of a length the options refuse               | `JsonPointerConstraintError`: `constraint`, `bound`             |
+| Either of them                                      | `JsonPointerParserError`, a `ValueError`                        |
 | A token to write that holds a lone surrogate        | a plain `ValueError`, from `JsonPointer(...)` and `child`       |
 | The types of those names, to annotate with          | `Reason`, `Constraint`                                          |
 
