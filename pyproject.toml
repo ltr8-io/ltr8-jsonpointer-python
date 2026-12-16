@@ -31,7 +31,7 @@ classifiers = [
 dependencies = ["ltr8-unicode-units>=1.0,<2"]
 
 [project.urls]
-Homepage = "https://github.com/ltr8-io/ltr8-jsonpointer-python#readme"
+Homepage = "https://ltr8.io/jsonpointer/python/"
 Author = "https://litterat.io/"
 Repository = "https://github.com/ltr8-io/ltr8-jsonpointer-python"
 Issues = "https://github.com/ltr8-io/ltr8-jsonpointer/issues"
