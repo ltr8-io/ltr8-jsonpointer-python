@@ -24,9 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from ltr8.jsonpointer import (
     JsonPointer,
-    JsonPointerError,
     JsonPointerFragmentParser,
     JsonPointerParser,
+    JsonPointerParserError,
     JsonPointerSyntaxError,
     array_index,
 )
@@ -48,7 +48,7 @@ def _result(call: Callable[[], Any]) -> tuple[str, Any]:
         answer = call()
     except JsonPointerSyntaxError as error:
         return "refused", (error.reason, error.index)
-    except JsonPointerError as error:
+    except JsonPointerParserError as error:
         return "constrained", getattr(error, "constraint", None)
     return "read", answer
 
@@ -65,7 +65,7 @@ def _time(call: Callable[[], Any], expected: tuple[str, Any], runs: int) -> floa
         try:
             started = time.perf_counter()
             for _ in range(runs):
-                with contextlib.suppress(JsonPointerError):
+                with contextlib.suppress(JsonPointerParserError):
                     call()
             elapsed = time.perf_counter() - started
         finally:

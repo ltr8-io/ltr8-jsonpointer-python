@@ -57,7 +57,7 @@ class JsonPointerSyntaxError(JsonPointerParserError):
 
 class JsonPointerConstraintError(JsonPointerParserError):
     """
-    Raised when the octets of a text's UTF-8 are fewer than the ``min_length`` of a parser, or more
+    Raised when a text's code points are fewer than the ``min_length`` of a parser, or more
     than its ``max_length``, or than the default maximum where none is set. The text is not
     malformed and is not read: it has no index.
 
