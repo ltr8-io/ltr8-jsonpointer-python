@@ -43,7 +43,12 @@ Three of the project's rules bear on every change here:
 - **A change starts from an issue at the hub**, which a commit and a pull request name as
   `Refs ltr8-io/ltr8-jsonpointer#N` and never close. Issues are off in this repository, and third
   parties cannot open pull requests here (`CONTRIBUTING.md`).
-- **The version is the project's**, in lockstep with every port.
+- **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** A minor or major
+  version is released in every port together, on the owner's word, and this port with nothing to
+  change still releases the number. A patch is this port's alone: a fix to a defect against the
+  suite, to the cost or to the build, or packaging Python alone needs. It changes no surface and
+  no answer the suite asks for, and moves no other port's number. A prerelease is this port's own
+  and claims no alignment.
 
 ## Provenance
 
