@@ -3,6 +3,8 @@
 What each version of `ltr8-jsonpointer` changed. Its `MAJOR.MINOR` is the project's, the same in
 every port; its patch is this port's own.
 
+## Unreleased
+
 ## 1.0.0 - 2026-12-17
 
 The first release. It reads and writes the JSON Pointers of RFC 6901, as a pointer's text and as a

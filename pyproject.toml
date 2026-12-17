@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ltr8-jsonpointer"
-version = "1.0.0"
+version = "1.0.1.dev0"
 description = "A strict reader and writer of JSON Pointer, RFC 6901, as text and as a URI fragment."
 readme = "README.md"
 authors = [{ name = "David Ryan", email = "oobles@users.noreply.github.com" }]

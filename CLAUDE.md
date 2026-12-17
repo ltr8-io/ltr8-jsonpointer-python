@@ -113,7 +113,7 @@ Every change reaches `main` through a pull request, prose included.
 ## Releasing
 
 A version published on PyPI is permanent, and no version is set anywhere until the owner has
-agreed it. `pyproject.toml` holds the version of the release, `1.0.0`, and no
+agreed it. `pyproject.toml` holds the next development version, `1.0.1.dev0`, and no
 `Private :: Do Not Upload` classifier. It names the author the owner chose, David Ryan, by the
 owner's GitHub no-reply address.
 
