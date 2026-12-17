@@ -22,8 +22,8 @@ URI fragment identifier without its `#`, strictly. It is imported as `ltr8.jsonp
   later version may add a kind, so a caller keeps a default arm. A refusal holds nothing of the
   text: its message states the reason and the index, or the option and its bound
   (ltr8-io/ltr8-jsonpointer#31).
-- `is_array_index`, `array_index`, to 2^53 - 1, and `is_after_last`, the questions RFC 6901
-  section 4 asks of a token.
+- The tokens: `is_array_index`, `array_index`, to 2^53 - 1, and `is_after_last`, the questions
+  RFC 6901 section 4 asks of a token.
 - It requires Python 3.11 and depends on ltr8-unicode-units, `>=1.0,<2`, alone, which finds a lone
   surrogate and judges a fragment's octets as UTF-8. It passes the project's conformance suite and
   skips the cases of `octets`, which a `str` cannot hold.
