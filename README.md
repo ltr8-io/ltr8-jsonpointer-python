@@ -23,8 +23,14 @@ published at https://ltr8.io.
   judges a fragment's octets as UTF-8.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
-Nothing is released yet, so there is no package to install. It is imported as `ltr8.jsonpointer`,
-and `ltr8` is a namespace package that other ltr8 libraries share.
+The package is `ltr8-jsonpointer`:
+
+```
+pip install ltr8-jsonpointer
+```
+
+It is imported as `ltr8.jsonpointer`, and `ltr8` is a namespace package that other ltr8 libraries
+share.
 
 ## A first look
 
@@ -341,4 +347,4 @@ project, it knows nothing of TSON and is useful without it.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-jsonpointer-python/blob/main/LICENSE).

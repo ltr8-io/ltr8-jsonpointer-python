@@ -112,19 +112,18 @@ Every change reaches `main` through a pull request, prose included.
 
 ## Releasing
 
-None has been made. A version published on PyPI is permanent, and no version is set anywhere until
-the owner has agreed it. `version` in `pyproject.toml` is a placeholder, `0.0.0.dev0`, and the
-classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.toml` names the
-author the owner chose, David Ryan, by the owner's GitHub no-reply address.
+A version published on PyPI is permanent, and no version is set anywhere until the owner has
+agreed it. `pyproject.toml` holds the version of the release, `1.0.0`, and no
+`Private :: Do Not Upload` classifier. It names the author the owner chose, David Ryan, by the
+owner's GitHub no-reply address.
 
 1. Before the first tag, the owner makes the environment `pypi` in this repository, with themselves
    as required reviewer and the tags `v*` alone admitted, and a pending trusted publisher on PyPI:
    owner `ltr8-io`, repository `ltr8-jsonpointer-python`, workflow `release.yml`, environment
    `pypi`. Without the environment the workflow would wait for nobody.
 2. A pull request sets `version`, in PEP 440's spelling, gives the changelog's section its version
-   and day, and, the first time, removes the classifier and gives the README its install line in
-   place of "Nothing is released yet". It is merged, and CI is green for its merge commit on
-   `main`, matched by SHA. On the owner's word that commit is tagged `v<version>`.
+   and day. It is merged, and CI is green for its merge commit on `main`, matched by SHA. On the
+   owner's word that commit is tagged `v<version>`.
 3. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
    on `main`, runs the CI job on Python 3.11, keeps the sdist and the wheel as the run's `dist`
    artifact, and waits at the environment. The owner looks at what was built and approves the
