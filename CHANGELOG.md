@@ -14,6 +14,11 @@ What a caller of 1.0.0 loses:
   `is_valid`, `max_length` and `min_length`.
 - `JsonPointer`'s class methods `parse`, `try_parse`, `is_valid`, `parse_fragment`,
   `try_parse_fragment` and `is_valid_fragment`.
+- Breaking: the `args` of `JsonPointerConstraintError` hold four items,
+  `(message, constraint, bound, count)`, where 1.0.0's held three, `(message, constraint, bound)`.
+  A caller that unpacked them, as `message, constraint, bound = error.args`, now raises
+  `ValueError`; it unpacks four, or reads `error.constraint`, `error.bound` and `error.count`. One
+  is still made with three arguments, its `count` then `None`.
 
 What it gains:
 
@@ -29,7 +34,9 @@ What it gains:
   true exactly where the write would write.
 - A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
   `memoryview` of bytes, read in place, its index counting octets. The suite's 522 cases of `octets`
-  are now run.
+  are now run. Octets of a subclass of `bytes` or `bytearray` are read through the buffer of the
+  built-in type, and a `str` of a subclass, as a text or a token, through `str`'s own methods: no
+  method of the subclass is called, but a `__release_buffer__` from Python 3.12.
 - `JsonPointerFormat.ReadRefusal` and `JsonPointerFormat.WriteRefusal`, the methods a refusal of
   the caller's has, which answer the exception a refused read or write raises, and never a value.
   Each is handed why and the format that refused. A read's `syntax` and `length` are handed the
@@ -43,9 +50,9 @@ What it gains:
   raises by default where a token holds a lone surrogate, which no form spells.
 - The types `Form`, `Octets` and `TextReason`.
 - `JsonPointerConstraintError.count`, the code points of the text refused, of the range read or of
-  the text a write would have written, beside the `bound`, and the last of its `args`. It is typed
-  `int | None`, `None` being for a constraint that is no length, which no `Constraint` of this
-  library is.
+  the text a write would have written, beside the `bound`. It is typed `int | None`, `None` being
+  for a constraint that is no length, which no `Constraint` of this library is. It is the fourth of
+  `args`, the break above.
 
 What it must change:
 
@@ -57,8 +64,9 @@ What it must change:
 
 `JsonPointer`'s other members, the questions of a token, `JsonPointerParserError`,
 `JsonPointerSyntaxError` and its `Reason`, and `JsonPointerConstraintError`'s `constraint`,
-`bound` and message and its `Constraint` are unchanged, and so is every answer of a read of a `str`. The README's example of a refusal for
-`max_length` read a text within it, and raised nothing: it now reads one beyond it.
+`bound` and message and its `Constraint` are unchanged, and so is every answer of a read of a
+`str`. The README's example of a refusal for `max_length` read a text within it, and raised
+nothing: it now reads one beyond it.
 
 ## 1.0.0 - 2026-12-17
 

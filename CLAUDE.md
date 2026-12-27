@@ -161,10 +161,22 @@ broken.
   with the count of each file asserted (`test_conformance_suite.py::test_answers_every_case` and
   `::test_asks_every_case_there_is`). Each is asked of every read of the format made with its
   options, and of the constant where it has none, raising and quiet, and the check; of a range of a
-  larger text; of the UTF-8 of each text a `str` holds; and each text read of every write and read
-  again (`::test_asks_the_writer_of_every_accepted_case_of_text`). A case of a value, which holds no
-  options, is written by the format of the greatest bound, and the format of no option is held to
-  write it exactly where it is within the default. A case is never changed to fit the port.
+  larger text, quiet too; of the UTF-8 of each text a `str` holds, whole and in larger octets; of a
+  format whose read refusal is the caller's, held to be handed the very text, the range and the
+  format; each text written as given under the case's options; and each text read of every write
+  and read again (`::test_asks_the_writer_of_every_accepted_case_of_text`). Every write of a pointer
+  read, of its tokens and of its text is asked of the format of all the case's options, and of one
+  whose write refusal is the caller's: the case's text where its length is within them, and
+  otherwise refused for the bound it breaks. A case of a value, which holds no options, is written
+  by the format of the greatest bound, and the format of no option is held to write it where it
+  is within the default maximum and to refuse it otherwise. A case is never changed to fit the
+  port.
+- **A length refusal's count and bound are compared exactly**, of every read and every write: the
+  code points of the range read, each ill-formed part of UTF-8 one, or of the text a write would
+  have written, and the case's figure or the form's default. A count or a bound planted one more or
+  one less in the library's refusal of a read and of a write fails the runner (in
+  `test_conformance_suite.py`,
+  `::test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written`).
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`test_conformance_suite.py::test_a_suite_that_is_not_fetched_fails` and
   `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
@@ -254,7 +266,8 @@ broken.
   else is a `TypeError`, also from a read whose name begins `try_`
   (`test_reads.py::test_a_text_is_a_str_or_octets`). Octets are read in place and let go before the
   read answers, a refused one too, so that a `bytearray` may be resized after it
-  (`test_format.py::test_octets_are_read_in_place_and_a_bytearray_is_let_go`). The text is positional only, an index is an integer
+  (`test_format.py::test_octets_are_read_in_place_and_a_bytearray_is_let_go`). The text is
+  positional only, an index is an integer
   (`::test_the_text_is_positional_only_and_an_index_is_an_integer`). A `str` as the list of tokens
   is a `TypeError` (`::test_a_str_is_no_list_of_tokens` and
   `test_pointer.py::test_a_pointer_cannot_be_made_of_the_text_that_it_reads`).
@@ -262,7 +275,16 @@ broken.
   plain `str` (`test_reads.py::test_a_str_subclass_is_read_as_the_str_it_is`,
   `::test_the_refusal_of_a_str_subclass_shows_nothing_of_its_own`,
   `::test_the_value_holds_a_plain_str_and_the_text_itself_where_it_is_one`,
-  `test_tokens.py::test_a_str_subclass_is_read_as_the_str_it_is`).
+  `test_tokens.py::test_a_str_subclass_is_read_as_the_str_it_is`). No method of a subclass of
+  `str`, `bytes` or `bytearray` is called by a read, a write or a check, of a text or of a token:
+  each is told apart by its type and not by `isinstance`, and octets are taken through the buffer
+  of `bytes` or `bytearray` itself, since from Python 3.12 a class may give `memoryview` a buffer
+  of its own; a subclass's `__release_buffer__` is the one method the host calls
+  (`test_subclasses.py`). The form is made a plain `str` by `str.__str__` before it is judged, so
+  that no `__eq__` or `__hash__` of a subclass is called
+  (`test_subclasses.py::test_the_form_is_judged_as_the_plain_str_it_holds`).
+- **A refused read of octets makes a few calls a block, and none a character or an ill-formed
+  part** (`test_cost.py`), in each form.
 - **`pos` and `endpos` are held to the text as `re` holds them**, and what stands around a part
   changes no answer and is not copied (`test_ranges.py`, in each of its tests). The length of a part
   is its own (`::test_the_length_of_a_part_is_its_own`).
@@ -334,7 +356,8 @@ rework keeps is the same; this is the part of it this library has.
   force, the default included, so a format given the default equals one given nothing.
 - There are no overloads. One read takes a `str` or octets, and `pos` and `endpos` as `re` does. In
   a `str` an index counts code points, and in octets octets. Octets are taken as one `memoryview`
-  of bytes, released before the read answers, and the range is decoded once its length is judged.
+  of bytes, through the buffer of the built-in type they are, released before the read answers, and
+  the range is decoded once its length is judged.
   The length of either is its code points, a lone surrogate one, and an ill-formed part of UTF-8
   one.
 - A write answers a `str`, and writes no octets. A sink, a list of parts or an `io.StringIO`, would

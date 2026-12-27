@@ -193,6 +193,7 @@ code points, and is counted only for the refusal.
 | `JsonPointerFragmentParser(...)`                    | `JsonPointerFormat(form="fragment", ...)`                       |
 | `parser.parse`, `try_parse`, `is_valid`             | `fmt.read`, `try_read`, `is_valid`    |
 | `str(pointer)`, `pointer.fragment()`                | unchanged, and held to no length; `fmt.write(pointer)` is held to the format's |
+| `message, constraint, bound = error.args`, of a `JsonPointerConstraintError` | `message, constraint, bound, count = error.args`, or `error.constraint`, `error.bound` and `error.count`: `args` holds four items, the count last |
 
 ## Conformance to RFC 6901
 
@@ -370,8 +371,10 @@ given. No test of the library holds a clock.
   FRAGMENT.try_read(document, 8)  # None
   ```
 
-- **A `str` subclass is read as the `str` it is.** None of its own methods is run, and the value
-  holds a plain `str`.
+- **A subclass is read as the value it holds.** None of the methods of a subclass of `str`, of
+  `bytes` or of `bytearray` is run by a read, a write or a check, of a text, a token or the form:
+  octets are taken through the buffer of the built-in type, from Python 3.12 too, where a class
+  may give one of its own, and the value holds a plain `str`.
 - **A pointer is no collection.** It has no `len`, and the empty pointer is true. Count with
   `len(pointer.tokens)`.
 - **An option is unset where it is `None`, and a 0 is a number.** A `bool` is no number, and neither
