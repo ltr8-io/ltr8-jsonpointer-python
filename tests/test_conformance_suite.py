@@ -15,7 +15,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -83,8 +83,10 @@ DECLARED: frozenset[str] = frozenset()
 BELOW_ZERO = 4
 OPTIONS_REFUSED = 14
 FORMATS_OF_THE_SUITE = {"pointer": 1_827, "fragment": 1_774, "array-index": 302}
-# The greatest bound of each form, which writes a value whatever its length.
+# The greatest bound of each form, which writes a value whatever its length, and the default, which
+# a case that sets no maximum is held to: the hub's README, The length of a text.
 WIDEST = {"text": 8192, "fragment": 65536}
+DEFAULT = {"text": 1024, "fragment": 8192}
 # The cases read and accepted, which the writer is asked of, and the fragments among them.
 ACCEPTED = 1_120
 ACCEPTED_FRAGMENTS = 596
@@ -163,6 +165,38 @@ def _format(case: Case, options: Mapping[str, int] | None = None) -> JsonPointer
     return JsonPointerFormat(form=_form(case), **(case.options if options is None else options))
 
 
+Bounds = Mapping[str, int]
+
+
+def _bounds(form: str, options: Mapping[str, int]) -> Bounds:
+    """The bound a length refusal names, by its constraint: the option given, or the default."""
+    return {
+        "MIN_LENGTH": options.get("min_length", 0),
+        "MAX_LENGTH": options.get("max_length", DEFAULT[form]),
+    }
+
+
+class _Told(Exception):
+    """What ``_TELLING`` answers: all a read's refusal was handed, to be held to the read."""
+
+    def __init__(self, *handed: Any) -> None:
+        super().__init__()
+        self.handed = handed
+
+
+class _Telling:
+    """A read refusal of the caller's, which answers all it is handed."""
+
+    def syntax(self, *handed: Any) -> Exception:
+        return _Told("syntax", *handed)
+
+    def length(self, *handed: Any) -> Exception:
+        return _Told("length", *handed)
+
+
+_TELLING = _Telling()
+
+
 _NO_TOKENS: tuple[str, ...] = ()
 
 
@@ -191,6 +225,37 @@ def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
         )
         yield f"{name}.read_value", *_through_fold(fmt)
         yield f"{name}.read_str", *_through_str(fmt)
+    yield (
+        "telling.read",
+        *_through_telling(
+            JsonPointerFormat(form=_form(case), read_refusal=_TELLING, **case.options)
+        ),
+    )
+
+
+def _through_telling(fmt: JsonPointerFormat) -> tuple[Read, Read, Read]:
+    """
+    The read of a format whose refusal is the caller's: what it was handed is held to the read,
+    the very text, the range held to it and the format, and made the library's refusal of the
+    same figures, so that one judgement holds them all.
+    """
+
+    def read(text: Text | bytearray | memoryview, pos: int, endpos: int) -> JsonPointer:
+        try:
+            return fmt.read(text, pos, endpos)
+        except _Told as told:
+            kind, given, start, end, by, *why = told.handed
+            size = len(text) if not isinstance(text, memoryview) else text.nbytes
+            held = (min(max(pos, 0), size), max(min(endpos, size), min(max(pos, 0), size)))
+            if given is not text or (start, end) != held or by is not fmt:
+                raise AssertionError(f"the refusal was handed {start}, {end}, not {held}") from None
+            if kind == "syntax":
+                reason, index = why
+                raise JsonPointerSyntaxError("told", reason, index) from None
+            constraint, count, bound = why
+            raise JsonPointerConstraintError("told", constraint, bound, count) from None
+
+    return read, fmt.try_read, fmt.is_valid
 
 
 def _through_fold(fmt: JsonPointerFormat) -> tuple[Read, Read, Read]:
@@ -215,7 +280,7 @@ def _through_str(fmt: JsonPointerFormat) -> tuple[Read, Read, Read]:
         expected = (
             part
             if isinstance(part, str)
-            else part.decode("ascii" if fmt.form == "fragment" else "utf-8")
+            else bytes(part).decode("ascii" if fmt.form == "fragment" else "utf-8")
         )
         if read != expected or type(read) is not str:
             raise AssertionError(f"read_str answered {read!a}, and not the text as given")
@@ -284,37 +349,78 @@ def _judge_kind(case: Case) -> list[str] | None:
     return None
 
 
-def _judge_text(case: Case, text: Text) -> list[str]:
-    """Every read of the text, whole, in a larger one, quiet, the check, and of its UTF-8."""
+def _judge_text(case: Case, text: Text) -> list[str]:  # noqa: PLR0912 -- each read of the text
+    """
+    Every read of the text, whole, in a larger one, quiet, the check, and of its UTF-8 whole and
+    in larger octets, and the write of the text as given.
+    """
     failures: list[str] = []
     wanted = _expected(case, 0)
+    bounds = _bounds(_form(case), case.options)
+    larger: Text
+    if isinstance(text, str):
+        before, after = _BEFORE[case.format], _AFTER[case.format]
+        larger, start = before + text + after, len(before)
+    else:
+        octets_before, octets_after = _BEFORE_OCTETS[case.format], _AFTER_OCTETS[case.format]
+        larger, start = octets_before + text + octets_after, len(octets_before)
+    expected = _expected(case, start)
+    quiet = wanted if wanted[0] == "read" else ("read", None)
+    quiet_range = expected if expected[0] == "read" else ("read", None)
     for name, read, attempt, valid in _reads(case):
-        answer = _answer(read, text, 0, len(text))
+        answer = _answer(read, text, 0, len(text), bounds)
         if answer != wanted:
             failures.append(f"read: {name}: {answer}, and not {wanted}")
-        larger: Text
-        if isinstance(text, str):
-            before, after = _BEFORE[case.format], _AFTER[case.format]
-            larger, start = before + text + after, len(before)
-        else:
-            octets_before, octets_after = _BEFORE_OCTETS[case.format], _AFTER_OCTETS[case.format]
-            larger, start = octets_before + text + octets_after, len(octets_before)
-        expected = _expected(case, start)
-        answer = _answer(read, larger, start, start + len(text))
+        answer = _answer(read, larger, start, start + len(text), bounds)
         if answer != expected:
             failures.append(f"range: {name} in a larger text: {answer}, and not {expected}")
-        tried = _answer(attempt, text, 0, len(text), raising=False)
-        if tried != (wanted if wanted[0] == "read" else ("read", None)):
+        tried = _answer(attempt, text, 0, len(text), bounds, raising=False)
+        if tried != quiet:
             failures.append(f"try: {name}, the read that answers None: {tried}")
+        tried = _answer(attempt, larger, start, start + len(text), bounds, raising=False)
+        if tried != quiet_range:
+            failures.append(f"try: {name}, the read that answers None, of a range: {tried}")
         if valid(text, 0, len(text)) is not (wanted[0] == "read"):
             failures.append(f"valid: is_valid of {name}: {wanted[0] != 'read'}")
+        if valid(larger, start, start + len(text)) is not (wanted[0] == "read"):
+            failures.append(f"valid: is_valid of {name}, of a range: {wanted[0] != 'read'}")
         if isinstance(text, str) and not _holds_a_lone_surrogate(text):
-            # The text's UTF-8 is read as the text is, an index counting its octets.
+            # The text's UTF-8 is read as the text is, an index counting its octets: whole, as a
+            # ``bytearray``, and in larger octets, as a ``memoryview``.
             octets = text.encode()
-            answer = _answer(read, bytearray(octets), 0, len(octets))
+            answer = _answer(read, bytearray(octets), 0, len(octets), bounds)
             converted = _in_octets(wanted, text)
             if answer != converted:
                 failures.append(f"octets: {name} of the UTF-8: {answer}, and not {converted}")
+            head, tail = _BEFORE_OCTETS[case.format], _AFTER_OCTETS[case.format]
+            view = memoryview(head + octets + tail)
+            answer = _answer(read, view, len(head), len(head) + len(octets), bounds)
+            moved = _in_octets(wanted, text, len(head))
+            if answer != moved:
+                failures.append(
+                    f"octets: {name} of the UTF-8 in larger octets: {answer}, not {moved}"
+                )
+    if isinstance(text, str):
+        failures += _judge_given(case, text, wanted, bounds)
+    return failures
+
+
+def _judge_given(case: Case, text: str, wanted: tuple[object, ...], bounds: Bounds) -> list[str]:
+    """
+    The text written as given, under the case's options: the text itself where it is read, and
+    otherwise refused as the read refuses it, a length's count of the text's code points and its
+    bound exactly; by the library's refusal, and by a caller's, which is handed the same figures.
+    """
+    failures = []
+    expected = ("given", text) if wanted[0] == "read" else wanted
+    fmt = _format(case)
+    handing = JsonPointerFormat(form=_form(case), write_refusal=_HANDING, **case.options)
+    for name, writer in (("write_str", fmt), ("write_str, handing", handing)):
+        answer = _write_answer(partial(writer.write_str, text), writer, len(text), bounds, text)
+        if answer != expected:
+            failures.append(f"given: {name}: {answer}, and not {expected}")
+        if writer.is_writable_str(text) is not (wanted[0] == "read"):
+            failures.append(f"given: is_writable_str is {wanted[0] != 'read'}")
     return failures
 
 
@@ -322,10 +428,13 @@ def _holds_a_lone_surrogate(text: str) -> bool:
     return any(0xD800 <= ord(c) < 0xE000 for c in text)
 
 
-def _in_octets(answer: tuple[object, ...], text: str) -> tuple[object, ...]:
-    """An answer whose index counts code points, with that index counting the text's octets."""
+def _in_octets(answer: tuple[object, ...], text: str, start: int = 0) -> tuple[object, ...]:
+    """
+    An answer whose index counts code points, with that index counting the text's octets, from a
+    start of octets before the text.
+    """
     if answer[0] == "refused" and isinstance(answer[2], int):
-        return (*answer[:2], len(text[: answer[2]].encode()))
+        return (*answer[:2], start + len(text[: answer[2]].encode()))
     return answer
 
 
@@ -359,14 +468,11 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:  # noqa: PLR09
     reread = writer.try_read(accepted.written or "")
     if reread != pointer:
         failures.append(f"again: the written text is read as {reread!r}")
-    # The text as read is written as it is given, under the case's options.
+    # And the format of all the case's options writes it, or refuses it as its read refuses the
+    # text written, a length's count and bound exactly.
+    failures += _held("held", _form(case), case.options, pointer, tokens, accepted.written or "")
     if case.text is not None:
-        try:
-            given: object = _format(case).write_str(case.text)
-        except Exception as error:  # whatever else is raised fails the case, and not the run
-            given = error
-        if given != case.text:
-            failures.append(f"given: write_str: {given!a}, and not the text")
+        failures += _rule(case, accepted.written or "")
     if tokens:
         parent = pointer.parent
         if parent is None or parent.tokens != tuple(tokens[:-1]):
@@ -385,11 +491,11 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:  # noqa: PLR09
 def _judge_value(case: Case) -> list[str]:
     assert isinstance(case.outcome, Written)
     # A case of a value holds no options, and the suite's writer is held to no length: the format
-    # of the greatest bound writes it. The format of no option writes it exactly where its text is
-    # within the default maximum, since a write is held to the format's bounds.
+    # of the greatest bound writes it. The format of no option writes it where its text is within
+    # the default maximum, and refuses it otherwise, the count and the bound exactly, since a write
+    # is held to the format's bounds.
     tokens = _tokens(case.value)
     widest = _format(case, {"max_length": WIDEST[_form(case)]})
-    standard = FRAGMENT if _form(case) == "fragment" else STANDARD
     try:
         pointer = JsonPointer(tokens)
         written = {
@@ -398,15 +504,148 @@ def _judge_value(case: Case) -> list[str]:
             "the pointer's own": pointer.fragment() if _form(case) == "fragment" else str(pointer),
         }
         writable = widest.is_writable_value(tokens) and widest.is_writable(pointer)
-        held = len(case.outcome.text) <= standard.max_length
-        if standard.is_writable_value(tokens) is not held:
-            return [f"value: the format of no option holds the write to its maximum: {held}"]
     except Exception as error:  # whatever else is raised fails the case, and not the run
         return [f"value: raised {error!r}, and the case writes {case.outcome.text!a}"]
     failures = [
         f"value: {name}: {text!a}" for name, text in written.items() if text != case.outcome.text
     ]
+    failures += _held("value", _form(case), {}, pointer, tokens, case.outcome.text)
     return failures if writable else [*failures, "value: is_writable answers False"]
+
+
+class _Handed(Exception):
+    """What ``_HANDING`` answers: all a write's refusal was handed."""
+
+    def __init__(self, kind: str, *handed: Any) -> None:
+        super().__init__()
+        self.kind = kind
+        self.handed = handed
+
+
+class _Handing:
+    """A write refusal of the caller's, which answers all it is handed."""
+
+    def syntax(self, *handed: Any) -> Exception:
+        return _Handed("syntax", *handed)
+
+    def length(self, *handed: Any) -> Exception:
+        return _Handed("length", *handed)
+
+    def unwritable(self, *handed: Any) -> Exception:
+        return _Handed("unwritable", *handed)
+
+
+_HANDING = _Handing()
+
+
+def _write_answer(  # noqa: PLR0911 -- an answer for each kind of thing a write can give
+    write: Callable[[], object],
+    fmt: JsonPointerFormat,
+    count: int,
+    bounds: Bounds,
+    given: str | None = None,
+) -> tuple[object, ...]:
+    """
+    What a write answers, made one with what a read answers: the text it wrote, a syntax refusal's
+    reason and index, or a length's constraint, its count and its bound held exactly to ``count``
+    and to ``bounds``. A caller's refusal is held to be handed the format that refused, and of a
+    length no text, and of a syntax refusal the very text ``given``.
+    """
+    try:
+        answer = write()
+    except _Handed as handed:
+        if handed.kind == "syntax":
+            text, by, reason, index = handed.handed
+            if text is not given or by is not fmt:
+                return ("raised", "the refusal was handed another text or another format")
+            return ("refused", reason, index)
+        if handed.kind != "length" or len(handed.handed) != 4 or handed.handed[0] is not fmt:
+            return ("raised", f"the refusal's {handed.kind} was handed {len(handed.handed)}")
+        _, constraint, given, bound = handed.handed
+        return _length_answer(constraint, given, bound, count, bounds)
+    except JsonPointerSyntaxError as error:
+        return ("refused", error.reason, error.index)
+    except JsonPointerConstraintError as error:
+        if type(error) is not JsonPointerConstraintError:
+            return ("raised", repr(error))
+        return _length_answer(error.constraint, error.count, error.bound, count, bounds)
+    except Exception as error:  # whatever else is raised fails the case, and not the run
+        return ("raised", repr(error))
+    if type(answer) is not str:
+        return ("raised", f"{type(answer).__name__} is no str")
+    return ("given", answer)
+
+
+def _length_answer(
+    constraint: str, count: object, bound: object, wanted: int, bounds: Bounds
+) -> tuple[object, ...]:
+    if count != wanted or type(count) is not int:
+        return ("raised", f"a count of {count!r}, where the text is of {wanted}")
+    if bound != bounds[constraint] or type(bound) is not int:
+        return ("raised", f"a bound of {bound!r}, where the {constraint} is {bounds[constraint]}")
+    return ("broken", constraint)
+
+
+def _held(  # noqa: PLR0913, PLR0917 -- what is written, of what, and how
+    prefix: str,
+    form: str,
+    options: Mapping[str, int],
+    pointer: JsonPointer,
+    tokens: list[str],
+    expected: str,
+) -> list[str]:
+    """
+    The writes of the pointer, of its tokens and of the text written as given, by the format of
+    ``options``: ``expected`` where its length is within them, and otherwise refused for the bound
+    it breaks, the count its code points, by the library's refusal and by a caller's, and each
+    check false. The bounds are the case's, or the default.
+    """
+    bounds = _bounds(form, options)
+    count = len(expected)
+    if count < bounds["MIN_LENGTH"]:
+        wanted: tuple[object, ...] = ("broken", "MIN_LENGTH")
+    elif count > bounds["MAX_LENGTH"]:
+        wanted = ("broken", "MAX_LENGTH")
+    else:
+        wanted = ("given", expected)
+    given: dict[str, Any] = {"form": form, **options}
+    plain = JsonPointerFormat(**given) if options else FRAGMENT if form == "fragment" else STANDARD
+    handing = JsonPointerFormat(**given, write_refusal=_HANDING)
+    failures = []
+    for fmt in (plain, handing):
+        writes = {
+            "write": (partial(fmt.write, pointer), partial(fmt.is_writable, pointer)),
+            "write_value": (
+                partial(fmt.write_value, tokens),
+                partial(fmt.is_writable_value, tokens),
+            ),
+            "write_str": (partial(fmt.write_str, expected), partial(fmt.is_writable_str, expected)),
+        }
+        whose = "a caller's refusal" if fmt is handing else "the library's"
+        for name, (write, check) in writes.items():
+            answer = _write_answer(write, fmt, count, bounds, expected)
+            if answer != wanted:
+                failures.append(f"{prefix}: {name}, {whose}: {answer}, and not {wanted}")
+            if check() is not (wanted[0] == "given"):
+                failures.append(f"{prefix}: the check of {name} is {wanted[0] != 'given'}")
+    return failures
+
+
+def _rule(case: Case, written: str) -> list[str]:
+    """
+    The write rule: the pointer read of the text is one the format writes, save where a fragment's
+    fewest escapes, ``written``, are fewer code points than the ``min_length`` given, though the
+    text is not.
+    """
+    assert case.text is not None
+    fmt = _format(case)
+    read = fmt.try_read(case.text)
+    if read is None or fmt.is_writable(read):
+        return []
+    least = case.options.get("min_length", 0)
+    if case.format == "fragment" and len(written) < least <= len(case.text):
+        return []
+    return ["rule: the pointer read is not writable, and no fragment's min_length accounts for it"]
 
 
 def _judge_value_refused(case: Case) -> list[str]:
@@ -475,7 +714,7 @@ def _expected(case: Case, start: int) -> tuple[object, ...]:
     raise AssertionError(f"{case.id} states no answer to a read")
 
 
-def _code_points(text: Text | bytearray, pos: int, endpos: int) -> int:
+def _code_points(text: Text | bytearray | memoryview, pos: int, endpos: int) -> int:
     """The code points of the range, as a length refusal counts them: of octets, each ill-formed
     part of the UTF-8 one, as Python's decoder replaces each with one U+FFFD."""
     whole = text if isinstance(text, str) else bytes(text)
@@ -483,18 +722,26 @@ def _code_points(text: Text | bytearray, pos: int, endpos: int) -> int:
     return len(part) if isinstance(part, str) else len(part.decode("utf-8", "replace"))
 
 
-def _answer(  # noqa: PLR0911 -- an answer for each kind of thing a read can give
-    read: Read, text: Text | bytearray, pos: int, endpos: int, *, raising: bool = True
+def _answer(  # noqa: PLR0911, PLR0913 -- an answer for each kind of thing a read can give
+    read: Read,
+    text: Text | bytearray | memoryview,
+    pos: int,
+    endpos: int,
+    bounds: Bounds,
+    *,
+    raising: bool = True,
 ) -> tuple[object, ...]:
+    """
+    What a read answers: its tokens, a syntax refusal's reason and index, or a length's constraint,
+    its count the code points of the range and its bound the case's, each held exactly.
+    """
     try:
         answer = read(text, pos, endpos)
     except JsonPointerSyntaxError as error:
         return ("refused", error.reason, error.index)
     except JsonPointerConstraintError as error:
         count = _code_points(text, pos, endpos)
-        if error.count != count:
-            return ("raised", f"a count of {error.count!r}, where the range is of {count}")
-        return ("broken", error.constraint)
+        return _length_answer(error.constraint, error.count, error.bound, count, bounds)
     except Exception as error:  # whatever else is raised fails the case, and not the run
         return ("raised", repr(error))
     if answer is None and not raising:
@@ -728,7 +975,9 @@ def _first_and_last(select: Callable[[Case], bool]) -> list[Case]:
 # fails exactly the checks it should, and no more or fewer: one that is gone is seen at once.
 READ = frozenset({"read", "range"})
 FLIPPED = READ | {"try", "valid"}
-TOKENS = READ | {"try", "again", "written"}
+# A wrong token is a pointer whose write is not the case's text: by the format of the case's
+# options too.
+TOKENS = READ | {"try", "again", "written", "held"}
 Checks = frozenset[str] | tuple[frozenset[str], ...]
 VALUE = frozenset({"value"})
 OPTIONS = frozenset({"options"})
@@ -738,6 +987,11 @@ TOKEN = frozenset({"token"})
 def _also_fragment(case: Case, checks: frozenset[str]) -> frozenset[str]:
     """A case of a fragment that is stated read is read again as a fragment, a check of its own."""
     return checks | {"fragment"} if case.format == "fragment" else checks
+
+
+def _also_given(case: Case, checks: frozenset[str]) -> frozenset[str]:
+    """A case of a text is written as given, which a wrong verdict of the text fails as well."""
+    return checks | {"given"} if case.text is not None else checks
 
 
 def _fails(case: Case, wrong: Case, checks: Checks) -> None:
@@ -772,12 +1026,13 @@ def test_finds_a_wrong_reason_and_a_wrong_index(fmt: str) -> None:
         assert isinstance(case.outcome, Refused)
         reasons = ("CHARACTER", "PERCENT", "ENCODING", "START", "ESCAPE")
         other = reasons[(reasons.index(case.outcome.reason) + 1) % 5]
-        _fails(case, replace(case, outcome=Refused(other, case.outcome.index)), READ)
+        wrong = _also_given(case, READ)
+        _fails(case, replace(case, outcome=Refused(other, case.outcome.index)), wrong)
         index = case.outcome.index
         assert index is not None
-        _fails(case, replace(case, outcome=Refused(case.outcome.reason, index + 1)), READ)
+        _fails(case, replace(case, outcome=Refused(case.outcome.reason, index + 1)), wrong)
         if index:
-            _fails(case, replace(case, outcome=Refused(case.outcome.reason, index - 1)), READ)
+            _fails(case, replace(case, outcome=Refused(case.outcome.reason, index - 1)), wrong)
 
 
 @pytest.mark.parametrize("fmt", ["pointer", "fragment"])
@@ -787,7 +1042,7 @@ def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal(fmt: str) -
         wrong = replace(case, outcome=Accepted([], ""))
         _fails(case, wrong, _also_fragment(case, FLIPPED | {"given"}))
     for case in _first_and_last(_is(Accepted, fmt)):
-        _fails(case, replace(case, outcome=Refused("START", 0)), FLIPPED)
+        _fails(case, replace(case, outcome=Refused("START", 0)), _also_given(case, FLIPPED))
 
 
 @pytest.mark.parametrize("fmt", ["pointer", "fragment"])
@@ -821,7 +1076,7 @@ def test_finds_a_wrong_written_text(fmt: str) -> None:
             if written == case.outcome.written:
                 continue
             wrong = replace(case, outcome=Accepted(case.outcome.value, written))
-            _fails(case, wrong, frozenset({"again", "written"}))
+            _fails(case, wrong, frozenset({"again", "written", "held"}))
 
 
 @pytest.mark.parametrize("fmt", ["pointer", "fragment"])
@@ -856,12 +1111,12 @@ def test_finds_a_wrong_constraint() -> None:
         for case in _first_and_last(_is(Broken, fmt)):
             assert isinstance(case.outcome, Broken)
             other = "max_length" if case.outcome.constraint == "min_length" else "min_length"
-            _fails(case, replace(case, outcome=Broken(other)), READ)
+            _fails(case, replace(case, outcome=Broken(other)), _also_given(case, READ))
             wrong = replace(case, outcome=Accepted([], ""))
             _fails(case, wrong, _also_fragment(case, FLIPPED | {"given"}))
     # A constraint that is refused for the options, in place of one that is read.
     for case in _first_and_last(_is(Accepted, options=True)):
-        _fails(case, replace(case, outcome=Broken("max_length")), FLIPPED)
+        _fails(case, replace(case, outcome=Broken("max_length")), _also_given(case, FLIPPED))
 
 
 def _makes_a_format(fmt: str, options: dict[str, int]) -> bool:
@@ -877,14 +1132,16 @@ def _after_options(case: Case, fmt: str) -> Checks:
     match case.outcome:
         case Accepted():
             # The text written as given is judged by the planted options, and refused by them, and
-            # a planted maximum holds the format's write of the pointer too.
-            read = (TOKENS | {"valid", "given"}) - {"written"}
+            # a planted maximum holds the format's write of the pointer too. The writes under all
+            # the options are judged by the planted ones, as the library makes them.
+            read = (TOKENS | {"valid", "given"}) - {"written", "held"}
             return (_also_fragment(case, read), _also_fragment(case, read | {"written"}))
         case Broken():
-            # The planted options read the text, or refuse it for the other constraint.
-            return (READ, FLIPPED)
+            # The planted options read the text, or refuse it for the other constraint, and so
+            # does the write of the text as given.
+            return (_also_given(case, READ), _also_given(case, FLIPPED))
         case _:
-            return READ
+            return _also_given(case, READ)
 
 
 def test_finds_a_wrong_option() -> None:
@@ -971,7 +1228,7 @@ def test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reache
         "parent": (property(lambda self: self), frozenset({"parent"})),
         "child": (lambda self, token, /: self, frozenset({"parent"})),
         "tokens": (property(lambda self: ()), frozenset({"tokens", "parent"})),
-        writer: (lambda self: "", frozenset({"written"})),
+        writer: (lambda self: "", frozenset({"written", "held"})),
     }
     for case in cases:
         assert isinstance(case.outcome, Accepted)
@@ -984,6 +1241,106 @@ def test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reache
                 assert "tokens" in failed <= expected, (case.id, failed)
             else:
                 assert failed == expected, (case.id, name, failed)
+
+
+def _plant_length(
+    monkeypatch: pytest.MonkeyPatch, side: str, change: Callable[[int, int], tuple[int, int]]
+) -> None:
+    """
+    The library's own refusal of a length, of a read (``READ``) or of a write (``WRITE``), handed
+    the count and the bound that ``change`` makes of the right ones: a wrong answer planted in the
+    library, which the runner must see.
+    """
+    if side == "READ":
+        reading = type(JsonPointerFormat.DEFAULT_READ_REFUSAL)
+        read: Callable[..., Exception] = reading.length
+
+        def length(self: Any, *handed: Any) -> Exception:
+            *given, count, bound = handed
+            return read(self, *given, *change(count, bound))
+
+        monkeypatch.setattr(reading, "length", length)
+        return
+    writing = type(JsonPointerFormat.DEFAULT_WRITE_REFUSAL)
+    write = writing.length
+
+    def written(self: Any, fmt: Any, constraint: Any, count: int, bound: int) -> Exception:
+        return write(self, fmt, constraint, *change(count, bound))
+
+    monkeypatch.setattr(writing, "length", written)
+
+
+_WRONG_FIGURES: dict[str, Callable[[int, int], tuple[int, int]]] = {
+    "a count one more": lambda count, bound: (count + 1, bound),
+    "a count one less": lambda count, bound: (count - 1, bound),
+    "a bound one more": lambda count, bound: (count, bound + 1),
+    "a bound one less": lambda count, bound: (count, bound - 1),
+}
+
+
+def _refused_writes() -> list[Case]:
+    """
+    The cases whose write the runner holds to be refused for a length: a pointer read whose
+    fewest escapes are short of the case's ``min_length``, and a value past the default maximum.
+    """
+    refused = []
+    for case in _cases():
+        if isinstance(case.outcome, Accepted) and case.format != "array-index":
+            bounds = _bounds(_form(case), case.options)
+            written = len(case.outcome.written or "")
+            if not bounds["MIN_LENGTH"] <= written <= bounds["MAX_LENGTH"]:
+                refused.append(case)
+        elif isinstance(case.outcome, Written) and len(case.outcome.text) > DEFAULT[_form(case)]:
+            refused.append(case)
+    return refused
+
+
+@pytest.mark.parametrize("wrong", _WRONG_FIGURES)
+def test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written(
+    wrong: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each true case passes before the plant, and the report is made before it.
+    report = _report()
+    broken = [c for c in _cases() if isinstance(c.outcome, Broken)]
+    chosen: list[Case] = []
+    for fmt in ("pointer", "fragment"):
+        for name in ("min_length", "max_length"):
+            of = [c for c in broken if c.format == fmt and c.outcome == Broken(name)]
+            assert of, (fmt, name)
+            chosen += [of[0], of[-1]]
+    octets = [c for c in broken if c.octets is not None]
+    assert octets
+    chosen += [octets[0], octets[-1]]
+    writes = _refused_writes()
+    assert sorted(c.id for c in writes) == [
+        "choice-length-limit.fragment.as-written.6",
+        "choice-length-limit.fragment.as-written.7",
+        "choice-length-limit.fragment.written.1",
+        "choice-length-limit.pointer.written.1",
+    ]
+    assert all(report.failed.get(c.id) is None for c in chosen + writes)
+
+    with monkeypatch.context() as planted:
+        _plant_length(planted, "READ", _WRONG_FIGURES[wrong])
+        for case in chosen:
+            lines = run_suite({"planted.json": Family(cases=[case])}).failed.get(case.id, [])
+            # The read, the read of the range, and of the text's UTF-8.
+            assert "read" in _prefixes(lines), (wrong, case.id, lines)
+            assert _prefixes(lines) <= {"read", "range", "octets"}, (wrong, case.id, lines)
+        for case in writes:
+            assert run_suite({"planted.json": Family(cases=[case])}).failed == {}, case.id
+    with monkeypatch.context() as planted:
+        _plant_length(planted, "WRITE", _WRONG_FIGURES[wrong])
+        for case in chosen + writes:
+            lines = run_suite({"planted.json": Family(cases=[case])}).failed.get(case.id, [])
+            # The write of the text as given, of a pointer read and of its tokens, and of a value.
+            if isinstance(case.outcome, Written):
+                expected = {"value"}
+            elif isinstance(case.outcome, Accepted):
+                expected = {"held"}
+            else:
+                expected = {"given"} if case.text is not None else set()
+            assert _prefixes(lines) == expected, (wrong, case.id, lines)
 
 
 def test_a_wrong_answer_in_a_copy_of_each_file_fails_that_case_alone() -> None:
