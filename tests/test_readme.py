@@ -13,7 +13,8 @@ from typing import Any
 import pytest
 
 import ltr8.jsonpointer as library
-from ltr8.jsonpointer import JsonPointer, JsonPointerFragmentParser, JsonPointerParser
+from ltr8.jsonpointer import JsonPointerFormat
+from tests import STANDARD
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 # The prose as one line, which is wrapped.
@@ -41,13 +42,16 @@ class _Stated(ast.NodeTransformer):
 
 
 def test_the_examples_answer_as_written() -> None:
+    checked: list[str] = []
+
     def check(value: object, stated: str) -> None:
         assert repr(value) == stated
+        checked.append(stated)
 
     # One after another, as a reader meets them, so a later one uses the names of an earlier.
     names: dict[str, Any] = {"check": check}
     blocks = _BLOCK.findall(README)
-    assert len(blocks) == README.count("```python") == 8
+    assert len(blocks) == README.count("```python") == 10
     stated = 0
     for indent, block in blocks:
         source = "".join(line.removeprefix(indent) for line in block.splitlines(keepends=True))
@@ -57,7 +61,9 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 23
+    assert stated == 28
+    # Each was run: an expression in an ``except`` that was never entered checks nothing.
+    assert len(checked) == stated
 
 
 def test_names_every_public_name() -> None:
@@ -69,24 +75,46 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A JSON Pointer | 1,024 | 8,192 |" in PROSE
     assert "| A JSON Pointer as a URI fragment | 8,192 | 65,536 |" in PROSE
     assert "3,903 cases of 19 files" in PROSE
-    assert "the 122 cases of a text that holds a lone surrogate" in PROSE
-    assert "the 16 of a token to write that holds one" in PROSE
-    assert "runs 3,381 and skips 522" in PROSE
+    assert "the 522 cases of `octets`, the 122 of a text that holds a lone surrogate" in PROSE
+    assert "and the 16 of a token to write that holds one" in PROSE
+    assert "It runs all 3,903 and skips none" in PROSE
     # The figures are those the library holds.
-    assert JsonPointerParser(max_length=8192).max_length == 8192
-    assert JsonPointerFragmentParser(max_length=65536).max_length == 65536
+    assert JsonPointerFormat(max_length=8192).max_length == 8192
+    assert JsonPointerFormat(form="fragment", max_length=65536).max_length == 65536
     with pytest.raises(ValueError, match="above 8192"):
-        JsonPointerParser(max_length=8193)
+        JsonPointerFormat(max_length=8193)
     with pytest.raises(ValueError, match="above 65536"):
-        JsonPointerFragmentParser(max_length=65537)
+        JsonPointerFormat(form="fragment", max_length=65537)
     assert "the text is of more code points than max_length 1024" in PROSE
     with pytest.raises(ValueError, match=r"^the text is of more code points than max_length 1024$"):
-        JsonPointer.parse("/" + "a" * 1024)
-    assert JsonPointer.parse("/" + "a" * 1023)
+        STANDARD.read_json_pointer("/" + "a" * 1024)
+    assert STANDARD.read_json_pointer("/" + "a" * 1023)
     assert "`/" + "\U000000e9" + "` is 2" in PROSE
     assert len("/\U000000e9") == 2
     assert "a lone surrogate counts 1" in PROSE
     assert "in a fragment `%C3%A9` is 6" in PROSE
+    # A write is held to the bounds, and the pointer's own spellings are not.
+    assert "`STANDARD` refuses to write a pointer of more than 1,024 code points" in PROSE
+    pointer = library.JsonPointer(["a" * 1024])
+    assert not STANDARD.is_writable_json_pointer(pointer)
+    assert len(str(pointer)) == len(pointer.fragment()) == 1025
+
+
+def test_gives_the_call_that_takes_the_place_of_each_of_1_0_0() -> None:
+    for removed in (
+        "`JsonPointer.parse(text, ...)`",
+        "`JsonPointer.try_parse`, `is_valid`",
+        "`JsonPointer.parse_fragment(text, ...)`",
+        "`JsonPointer.try_parse_fragment`, `is_valid_fragment`",
+        "`JsonPointerParser(max_length=..., min_length=...)`",
+        "`JsonPointerFragmentParser(...)`",
+        "`parser.parse`, `try_parse`, `is_valid`",
+    ):
+        assert f"| {removed} |" in PROSE, removed
+    for gone in ("parse", "try_parse", "is_valid", "parse_fragment", "try_parse_fragment"):
+        assert not hasattr(library.JsonPointer, gone), gone
+    assert not hasattr(library, "JsonPointerParser")
+    assert not hasattr(library, "JsonPointerFragmentParser")
 
 
 def test_states_the_array_index_bound_and_the_reasons() -> None:

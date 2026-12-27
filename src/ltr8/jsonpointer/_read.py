@@ -1,17 +1,25 @@
 """
-The read of a pointer's text and of a fragment: the range, the length, the layers of the text, and
-the refusal. Nothing here makes a ``JsonPointer``: each read answers the text of the pointer.
+The read of a pointer's text and of a fragment, of a ``str`` or of octets: the range, the length,
+the layers of the text, and the octets of a fragment. Nothing here raises a refusal or makes a
+``JsonPointer``: a read answers the text of the pointer, or the ``Fault`` that refuses it, so that
+a quiet read and a check make no exception.
 """
 
 import binascii
 import re
-import sys
 from operator import index
-from typing import NamedTuple
+from typing import NamedTuple, TypeAlias
 
-from ltr8.unicode_units import Utf8SyntaxError, decode_utf8, lone_surrogate_index
+from ltr8.unicode_units import (
+    is_longer_than_code_points,
+    is_shorter_than_code_points,
+    lone_surrogate_index,
+    utf8_refusal,
+)
 
-from ._errors import Constraint, JsonPointerConstraintError, JsonPointerSyntaxError, Reason
+from ._errors import Constraint, Reason
+
+Octets: TypeAlias = bytes | bytearray | memoryview
 
 POINTER_MAX = 1024
 POINTER_UPPER = 8 * POINTER_MAX
@@ -27,70 +35,155 @@ _BAD_ESCAPE_OCTETS = re.compile(rb"~(?![01])")
 # body fails part-way does not go back, and ``%//`` is read to its end. ``tests/test_host.py`` holds
 # the pattern to a plain one over short texts.
 _FRAGMENT = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]++|%[0-9A-Fa-f][0-9A-Fa-f])*+")
+_FRAGMENT_OCTETS = re.compile(rb"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]++|%[0-9A-Fa-f][0-9A-Fa-f])*+")
 _UNSAFE = re.compile(rb"[^A-Za-z0-9\-._~!$&'()*+,;=:@/?]")
 
 
-class Limits(NamedTuple):
-    """The length a read admits, in code points of the text as written, already admitted."""
+class SyntaxFault(NamedTuple):
+    """Why a text is refused for its syntax: the reason, and its index into the whole text."""
 
-    least: int
-    most: int
+    reason: Reason
+    at: int
 
 
-def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
+class LengthFault(NamedTuple):
+    """Why a text is refused for its length: the bound broken, and the bound in force."""
+
+    constraint: Constraint
+    bound: int
+
+
+Fault: TypeAlias = SyntaxFault | LengthFault
+
+
+def text_span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     """
     The range of ``text`` that ``pos`` and ``endpos`` give, each held to the text as ``re`` holds
     it. Where ``endpos`` is before ``pos`` the range is empty, at ``pos``.
     """
-    if not isinstance(text, str):
-        raise TypeError(f"the text must be a str, not {type(text).__name__}")
     # By ``str``'s own method, which a subclass cannot override.
-    size = str.__len__(text)
+    return clamp(str.__len__(text), pos, endpos)
+
+
+def clamp(size: int, pos: int, endpos: int) -> tuple[int, int]:
     start = min(max(index(pos), 0), size)
     return start, max(min(index(endpos), size), start)
 
 
-def read_pointer(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxsize) -> str:
-    """The text of the pointer that the range of the text is, or the refusal of it."""
-    start, end = span(text, pos, endpos)
-    _judge_length(start, end, limits)
-    _judge_pointer(text, start, end)
-    return _part(text, start, end)
+def byte_view(octets: Octets) -> memoryview:
+    """
+    The octets as one view of bytes, which the caller releases, so that a ``bytearray`` can be
+    resized after a read, a refused one among them. Made with no ``with``, so that a quiet read
+    raises nothing, not even a generator's end.
+    """
+    whole = memoryview(octets)
+    if not whole.c_contiguous:
+        whole.release()
+        raise TypeError("the octets must be one run of bytes")
+    if whole.format == "B" and whole.ndim == 1:
+        return whole
+    if whole.itemsize != 1:
+        whole.release()
+        raise TypeError("the octets must be a run of bytes, not of wider items")
+    view = whole.cast("B")
+    whole.release()
+    return view
 
 
-def read_fragment(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxsize) -> str:
-    """The text of the pointer that the range of the text is a fragment of, or the refusal."""
-    start, end = span(text, pos, endpos)
-    _judge_length(start, end, limits)
+def check_octets(text: object) -> None:
+    """A ``TypeError`` where ``text``, which is no ``str``, is no octets either."""
+    if not isinstance(text, bytes | bytearray | memoryview):
+        raise TypeError(
+            f"the text must be a str, bytes, a bytearray or a memoryview, not {type(text).__name__}"
+        )
+
+
+def read(  # noqa: PLR0913, PLR0917 -- the form, the bounds and the range of one read
+    text: str, fragment: bool, least: int, most: int, start: int, end: int
+) -> str | Fault:
+    """The pointer's text that the range of ``text`` is, or the fault that refuses it."""
+    # A ``str`` is its code points, and the range is their count. The least is judged first, and
+    # before any character of the text is looked at.
+    if end - start < least:
+        return LengthFault("MIN_LENGTH", least)
+    if end - start > most:
+        return LengthFault("MAX_LENGTH", most)
+    if fragment:
+        return _read_fragment(text, start, end)
+    fault = _judge_pointer(text, start, end)
+    return fault if fault is not None else part(text, start, end)
+
+
+def read_octets(  # noqa: PLR0911, PLR0913, PLR0917 -- the form, the bounds and the range
+    view: memoryview, fragment: bool, least: int, most: int, start: int, end: int
+) -> str | Fault:
+    """
+    The pointer's text that the octets of the range are, UTF-8 for a pointer and ASCII for a
+    fragment, or the fault. The length is the code points the octets decode to, each maximal
+    subpart one, and is read no further than the bound needs.
+    """
+    if least > 0 and is_shorter_than_code_points(view, least, start, end):
+        return LengthFault("MIN_LENGTH", least)
+    if is_longer_than_code_points(view, most, start, end):
+        return LengthFault("MAX_LENGTH", most)
+    if fragment:
+        grammar = _FRAGMENT_OCTETS.match(view, start, end)
+        if grammar is None:
+            raise AssertionError("a run that may be empty did not match")
+        stop = grammar.end()
+        if stop != end:
+            return SyntaxFault("PERCENT" if view[stop] == 0x25 else "CHARACTER", stop)
+        # The range is ASCII, a character an octet, so its indexes are the octets'.
+        piece = str(view[start:end], "ascii")
+        found = _read_fragment(piece, 0, end - start)
+        if isinstance(found, SyntaxFault):
+            return SyntaxFault(found.reason, start + found.at)
+        return found
+    refusal = utf8_refusal(view, start, end)
+    if refusal is not None:
+        return SyntaxFault("ENCODING", refusal.index)
+    if start < end and view[start] != 0x2F:
+        return SyntaxFault("START", start)
+    bad = _BAD_ESCAPE_OCTETS.search(view, start, end)
+    if bad is not None:
+        return SyntaxFault("ESCAPE", bad.start())
+    # Judged as UTF-8 already: the host's decoder, which agrees with Table 3-7, raises nothing.
+    return str(view[start:end], "utf-8")
+
+
+def length_fault(count: int, least: int, most: int) -> LengthFault | None:
+    """The fault of a written text of ``count`` code points, or None."""
+    if count < least:
+        return LengthFault("MIN_LENGTH", least)
+    if count > most:
+        return LengthFault("MAX_LENGTH", most)
+    return None
+
+
+def _read_fragment(text: str, start: int, end: int) -> str | Fault:
     grammar = _FRAGMENT.match(text, start, end)
     if grammar is None:
         raise AssertionError("a run that may be empty did not match")
     stop = grammar.end()
     if stop != end:
         character = str.__getitem__(text, stop)
-        raise _syntax("PERCENT" if character == "%" else "CHARACTER", stop)
+        return SyntaxFault("PERCENT" if character == "%" else "CHARACTER", stop)
     if str.find(text, "%", start, end) < 0:
         # ASCII with no escape: the pointer's text is the fragment's.
-        _judge_pointer(text, start, end)
-        return _part(text, start, end)
-    fragment = _part(text, start, end)
+        fault = _judge_pointer(text, start, end)
+        return fault if fault is not None else part(text, start, end)
+    fragment = part(text, start, end)
     octets = _unescape(fragment)
-    decoded = ""
-    fault = -1
-    try:
-        decoded = decode_utf8(octets)
-    except Utf8SyntaxError as error:
-        fault = error.index
-    if fault >= 0:
-        # Raised outside the ``except`` block, so that the error has no ``__context__`` and holds
-        # nothing of the text.
-        raise _syntax("ENCODING", start + _written_at(fragment, fault))
+    refusal = utf8_refusal(octets)
+    if refusal is not None:
+        return SyntaxFault("ENCODING", start + _written_at(fragment, refusal.index))
     if octets and octets[0] != 0x2F:
-        raise _syntax("START", start)
+        return SyntaxFault("START", start)
     bad = _BAD_ESCAPE_OCTETS.search(octets)
     if bad is not None:
-        raise _syntax("ESCAPE", start + _written_at(fragment, bad.start()))
-    return decoded
+        return SyntaxFault("ESCAPE", start + _written_at(fragment, bad.start()))
+    # Judged as UTF-8 already: the host's decoder, which agrees with Table 3-7, raises nothing.
+    return octets.decode("utf-8")
 
 
 def fragment_of(text: str) -> str:
@@ -103,33 +196,25 @@ def _encoded(match: re.Match[bytes]) -> bytes:
     return b"%%%02X" % match[0][0]
 
 
-def _part(text: str, start: int, end: int) -> str:
+def part(text: str, start: int, end: int) -> str:
     """The range as a plain ``str``: the text itself where it is one and is all of it."""
     if start == 0 and end == str.__len__(text) and type(text) is str:
         return text
     return str.__getitem__(text, slice(start, end))
 
 
-def _judge_length(start: int, end: int, limits: Limits) -> None:
-    # A ``str`` is its code points, and the range is their count. The least is judged first, and
-    # before any character of the text is looked at.
-    if end - start < limits.least:
-        raise _constraint("MIN_LENGTH", limits.least)
-    if end - start > limits.most:
-        raise _constraint("MAX_LENGTH", limits.most)
-
-
-def _judge_pointer(text: str, start: int, end: int) -> None:
+def _judge_pointer(text: str, start: int, end: int) -> SyntaxFault | None:
     # A text of ASCII alone, which ``str.isascii`` says at once, holds no surrogate to look for.
     if not str.isascii(text):
         lone = lone_surrogate_index(text, start, end)
         if lone is not None:
-            raise _syntax("ENCODING", lone)
+            return SyntaxFault("ENCODING", lone)
     if start < end and not str.startswith(text, "/", start, end):
-        raise _syntax("START", start)
+        return SyntaxFault("START", start)
     bad = _BAD_ESCAPE.search(text, start, end)
     if bad is not None:
-        raise _syntax("ESCAPE", bad.start())
+        return SyntaxFault("ESCAPE", bad.start())
+    return None
 
 
 def _unescape(fragment: str) -> bytes:
@@ -164,26 +249,3 @@ def _written_at(fragment: str, octet: int) -> int:
         else:
             low = middle + 1
     return octet + 2 * low
-
-
-def _syntax(reason: Reason, at: int) -> JsonPointerSyntaxError:
-    # Raised where it is made and held by no name, so that the error, its traceback and the frame
-    # are no cycle that waits for the collector.
-    return JsonPointerSyntaxError(_MESSAGES[reason].format(at), reason, at)
-
-
-_MESSAGES: dict[Reason, str] = {
-    "CHARACTER": "the character at index {0} is not one that a fragment admits",
-    "PERCENT": "the '%' at index {0} is not followed by two hexadecimal digits",
-    "ENCODING": "the text is no UTF-8 at index {0}, a lone surrogate or an octet that is none",
-    "START": "the text is not empty and its first character, at index {0}, is not '/'",
-    "ESCAPE": "the '~' at index {0} is not followed by '0' or '1'",
-}
-
-
-def _constraint(name: Constraint, limit: int) -> JsonPointerConstraintError:
-    if name == "MIN_LENGTH":
-        message = f"the text is of fewer code points than min_length {limit}"
-    else:
-        message = f"the text is of more code points than max_length {limit}"
-    return JsonPointerConstraintError(message, name, limit)

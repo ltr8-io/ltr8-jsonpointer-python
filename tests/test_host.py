@@ -11,7 +11,7 @@ import pytest
 
 from ltr8.jsonpointer import JsonPointer, JsonPointerSyntaxError
 from ltr8.jsonpointer._read import _FRAGMENT, _unescape
-from tests import reference
+from tests import FRAGMENT, STANDARD, reference
 
 SAFE = "-._~!$&'()*+,;=:@/?"
 
@@ -25,7 +25,7 @@ def _compare(octets: list[int]) -> None:
     text = "/" + _percent(octets)
     expected = reference.read_fragment([ord(c) for c in text])
     try:
-        got: reference.Outcome = ("read", JsonPointer.parse_fragment(text).tokens)
+        got: reference.Outcome = ("read", FRAGMENT.read_json_pointer(text).tokens)
     except JsonPointerSyntaxError as error:
         got = ("refused", error.reason, error.index)
     assert got == expected, text
@@ -72,7 +72,7 @@ def test_every_character_is_read_back_by_the_hosts_decoder_and_the_table_alike()
         octets = list(chr(code_point).encode("utf-8"))
         text = "/" + _percent(octets)
         if chr(code_point) not in "/~":
-            assert JsonPointer.parse_fragment(text).tokens == (chr(code_point),)
+            assert FRAGMENT.read_json_pointer(text).tokens == (chr(code_point),)
         assert reference.utf8_fault(octets) is None
         assert reference.decode_utf8(octets) == [code_point]
         assert reference.encode_utf8(code_point) == octets
@@ -93,7 +93,7 @@ def test_unquote_and_urlsplit_read_what_a_fragment_does_not_admit() -> None:
     assert urllib.parse.urlsplit("#/a%2Fb").fragment == "/a%2Fb"
     assert urllib.parse.urlsplit("http://x/#/a[b").fragment == "/a[b"
     for text in ("/a%zz", "/a b", "/a[", "/%80", "/\U000000e9"):
-        assert not JsonPointer.is_valid_fragment(text)
+        assert not FRAGMENT.is_valid(text)
 
 
 def test_a_pattern_of_re_reads_a_line_end_after_a_token_that_the_grammar_does_not() -> None:
@@ -101,12 +101,12 @@ def test_a_pattern_of_re_reads_a_line_end_after_a_token_that_the_grammar_does_no
     assert re.match(r"^/[a-z]*$", "/a\n") is not None
     assert re.match(r"^/[a-z]*\Z", "/a\n") is None
     assert re.fullmatch(r"\d+", "\U00000661\U00000662") is not None
-    assert JsonPointer.parse("/a\n").tokens == ("a\n",)
-    assert JsonPointer.try_parse_fragment("/a\n") is None
-    assert JsonPointer.try_parse("/~\n") is None
+    assert STANDARD.read_json_pointer("/a\n").tokens == ("a\n",)
+    assert FRAGMENT.try_read_json_pointer("/a\n") is None
+    assert STANDARD.try_read_json_pointer("/~\n") is None
     for text in ("/a\n", "\n/a", "/a\n/b", "/\r", "/\U00002028", "/\x85"):
-        assert JsonPointer.is_valid(text) is (text[0] == "/"), repr(text)
-    assert not JsonPointer.is_valid_fragment("/a\n")
+        assert STANDARD.is_valid(text) is (text[0] == "/"), repr(text)
+    assert not FRAGMENT.is_valid("/a\n")
 
 
 def test_the_hosts_ascii_methods_are_for_one_character_set() -> None:
@@ -116,9 +116,9 @@ def test_the_hosts_ascii_methods_are_for_one_character_set() -> None:
         admitted = code_point < 0x80 and (character.isalnum() or character in SAFE)
         text = "/" + character
         if 0xD800 <= code_point < 0xE000:
-            assert JsonPointer.try_parse_fragment(text) is None
+            assert FRAGMENT.try_read_json_pointer(text) is None
             continue
-        read = JsonPointer.is_valid_fragment(text)
+        read = FRAGMENT.is_valid(text)
         # ``~`` is admitted by the grammar and is no escape alone, and ``%`` is one with two digits.
         assert read is (admitted and character not in "~%"), hex(code_point)
 
@@ -155,12 +155,12 @@ def test_the_possessive_pattern_of_a_fragment_stops_where_a_plain_one_does() -> 
             count += 1
     assert count == sum(8**n for n in range(7))
     # The pair that the fault gets wrong.
-    assert JsonPointer.try_parse_fragment("%//") is None
+    assert FRAGMENT.try_read_json_pointer("%//") is None
     with pytest.raises(JsonPointerSyntaxError) as caught:
-        JsonPointer.parse_fragment("%//")
+        FRAGMENT.read_json_pointer("%//")
     assert (caught.value.reason, caught.value.index) == ("PERCENT", 0)
     with pytest.raises(JsonPointerSyntaxError) as caught:
-        JsonPointer.parse_fragment("/a%4/")
+        FRAGMENT.read_json_pointer("/a%4/")
     assert (caught.value.reason, caught.value.index) == ("PERCENT", 2)
 
 
@@ -172,7 +172,7 @@ def test_split_and_replace_read_any_text_as_a_pointer() -> None:
     assert naive("a") == []
     assert naive("/~2") == ["~2"]
     for text in ("a", "/~2", "/~", "~"):
-        assert JsonPointer.try_parse(text) is None
-    assert JsonPointer.parse("/~01").tokens == ("~1",)
+        assert STANDARD.try_read_json_pointer(text) is None
+    assert STANDARD.read_json_pointer("/~01").tokens == ("~1",)
     # Replaced in the other order, ``~01`` is the token ``/``.
     assert "~01".replace("~0", "~").replace("~1", "/") == "/"

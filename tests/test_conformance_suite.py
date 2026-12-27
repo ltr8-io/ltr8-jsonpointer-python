@@ -24,15 +24,14 @@ import pytest
 from ltr8.jsonpointer import (
     JsonPointer,
     JsonPointerConstraintError,
-    JsonPointerFragmentParser,
-    JsonPointerParser,
-    JsonPointerParserError,
+    JsonPointerFormat,
     JsonPointerSyntaxError,
+    JsonPointerTextError,
     array_index,
     is_after_last,
     is_array_index,
 )
-from tests import LONE
+from tests import FRAGMENT, LONE, STANDARD
 from tests.suite_reader import (
     Accepted,
     Broken,
@@ -72,18 +71,23 @@ FAMILIES = {
     "writes.json": 322,
 }
 TOTAL = 3_903
-SKIPPED = 522
+SKIPPED = 0
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {"octets": 522, "lone_surrogates": 122, "ENCODING": 16}
-# The port reads a ``str`` alone, and a ``bytes`` text is a ``TypeError``: it lacks ``octets``, and
-# skips the cases of octets. A ``str`` holds a lone surrogate, so it has that, and a token to write
-# that holds one is refused, so it has the writer's ``ENCODING``.
-DECLARED: frozenset[str] = frozenset({"octets"})
+# The port reads a ``str`` and octets, so it has ``octets``. A ``str`` holds a lone surrogate, so it
+# has that, and a token to write that holds one is refused, so it has the writer's ``ENCODING``. It
+# lacks nothing, and skips no case.
+DECLARED: frozenset[str] = frozenset()
 # The cases that state an option below 0, which an unsigned type could not hold. This port holds
 # them, and refuses each.
 BELOW_ZERO = 4
 OPTIONS_REFUSED = 14
 FORMATS_OF_THE_SUITE = {"pointer": 1_827, "fragment": 1_774, "array-index": 302}
+# The greatest bound of each form, which writes a value whatever its length.
+WIDEST = {"text": 8192, "fragment": 65536}
+# The cases read and accepted, which the writer is asked of, and the fragments among them.
+ACCEPTED = 1_120
+ACCEPTED_FRAGMENTS = 596
 
 # What the hub's README says of the formats.
 
@@ -147,38 +151,95 @@ FORMATS = {
 # What the library answers, as the suite states it.
 
 Read = Callable[..., Any]
+Text = str | bytes
+
+
+def _form(case: Case) -> Any:
+    return "fragment" if case.format == "fragment" else "text"
+
+
+def _format(case: Case, options: Mapping[str, int] | None = None) -> JsonPointerFormat:
+    """The format of the case's form, made with its options or with those given."""
+    return JsonPointerFormat(form=_form(case), **(case.options if options is None else options))
+
+
+_NO_TOKENS: tuple[str, ...] = ()
+
+
+def _collect(tokens: tuple[str, ...], token: str) -> tuple[str, ...]:
+    return (*tokens, token)
 
 
 def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
     """
     Each read the library has for the case's format, made with its options: its name, the read that
     raises, the one that answers None, and the one that answers whether. A case that sets no option
-    is asked of the plain reads and of a parser made with none.
+    is asked of the format of no option and of one made with none. Each format is asked through
+    every read it has: to a pointer, through a fold, and of the text as given, each of the last two
+    made to answer a pointer so that one judgement holds them all.
     """
-    fragment = case.format == "fragment"
+    made = [_format(case)]
     if not case.options:
-        if fragment:
-            yield (
-                "JsonPointer.parse_fragment",
-                JsonPointer.parse_fragment,
-                JsonPointer.try_parse_fragment,
-                JsonPointer.is_valid_fragment,
-            )
-        else:
-            yield (
-                "JsonPointer.parse",
-                JsonPointer.parse,
-                JsonPointer.try_parse,
-                JsonPointer.is_valid,
-            )
-    parser = (JsonPointerFragmentParser if fragment else JsonPointerParser)(**case.options)
-    yield "parser.parse", parser.parse, parser.try_parse, parser.is_valid
+        made.insert(0, FRAGMENT if _form(case) == "fragment" else STANDARD)
+    for number, fmt in enumerate(made):
+        name = "format" if number == len(made) - 1 else "constant"
+        yield (
+            f"{name}.read_json_pointer",
+            fmt.read_json_pointer,
+            fmt.try_read_json_pointer,
+            fmt.is_valid,
+        )
+        yield f"{name}.read_value", *_through_fold(fmt)
+        yield f"{name}.read_str", *_through_str(fmt)
+
+
+def _through_fold(fmt: JsonPointerFormat) -> tuple[Read, Read, Read]:
+    def read(text: Text, pos: int, endpos: int) -> JsonPointer:
+        tokens = fmt.read_value(text, _collect, _NO_TOKENS, pos, endpos)
+        return JsonPointer(tokens)
+
+    def attempt(text: Text, pos: int, endpos: int) -> JsonPointer | None:
+        tokens = fmt.try_read_value(text, _collect, _NO_TOKENS, pos, endpos)
+        return None if tokens is None else JsonPointer(tokens)
+
+    return read, attempt, fmt.is_valid
+
+
+def _through_str(fmt: JsonPointerFormat) -> tuple[Read, Read, Read]:
+    """The read of the text as given, which answers the range read, as a ``str``."""
+
+    def given(text: Text, pos: int, endpos: int, read: str | None) -> JsonPointer | None:
+        if read is None:
+            return None
+        part = text[max(pos, 0) : endpos]
+        expected = (
+            part
+            if isinstance(part, str)
+            else part.decode("ascii" if fmt.form == "fragment" else "utf-8")
+        )
+        if read != expected or type(read) is not str:
+            raise AssertionError(f"read_str answered {read!a}, and not the text as given")
+        return fmt.read_json_pointer(text, pos, endpos)
+
+    def read(text: Text, pos: int, endpos: int) -> JsonPointer | None:
+        return given(text, pos, endpos, fmt.read_str(text, pos, endpos))
+
+    def attempt(text: Text, pos: int, endpos: int) -> JsonPointer | None:
+        return given(text, pos, endpos, fmt.try_read_str(text, pos, endpos))
+
+    return read, attempt, fmt.is_valid
 
 
 # A case is asked of its text alone, and of its text in a larger one whose characters on either side
-# would change the answer if they were read, and whose length in UTF-8 is not its length.
+# would change the answer if they were read, and whose length in UTF-8 is not its length. Octets
+# stand among octets of the same, and one that is no UTF-8 in place of the lone surrogate.
 _BEFORE = {"pointer": "\U000000e9~/", "fragment": "\U000000e9#%"}
 _AFTER = {"pointer": f"~\U0001f600{LONE}", "fragment": "%4\U0001f600#"}
+_BEFORE_OCTETS = {name: text.encode() for name, text in _BEFORE.items()}
+_AFTER_OCTETS = {
+    "pointer": "~\U0001f600".encode() + b"\xff",
+    "fragment": _AFTER["fragment"].encode(),
+}
 
 # How many cases were asked the writer, for the test that counts them.
 WRITTEN: Counter[str] = Counter()
@@ -190,30 +251,54 @@ def _tokens(value: list[Any]) -> list[str]:
 
 def judge(case: Case) -> list[str]:
     """What the library answers that the case does not state, a line for each entry point."""
+    failures = _judge_kind(case)
+    if failures is not None:
+        return failures
+    text: Text
+    if case.text is not None:
+        text = case.text
+    elif case.octets is not None:
+        text = case.octets
+    else:
+        raise AssertionError(f"{case.id} has no text")
+    failures = _judge_text(case, text)
+    if isinstance(case.outcome, Accepted):
+        failures += _judge_accepted(case, case.outcome)
+    return failures
+
+
+def _judge_kind(case: Case) -> list[str] | None:
+    """What a case answers that asks no read of a text: the options, a token or a value."""
     if isinstance(case.outcome, NoParser):
-        parser = JsonPointerFragmentParser if case.format == "fragment" else JsonPointerParser
         try:
-            parser(**case.options)
+            _format(case)
         except ValueError:
             return []
         except Exception as error:  # whatever else is raised fails the case, and not the run
             return [f"options: the options raise {error!r}, and not a ValueError"]
-        return ["options: the options make a parser"]
+        return ["options: the options make a format"]
     if case.format == "array-index":
         return _judge_token(case)
     if isinstance(case.outcome, Written):
         return _judge_value(case)
-    if case.text is None:
-        raise AssertionError(f"{case.id} has no text")
-    text = case.text
+    return None
+
+
+def _judge_text(case: Case, text: Text) -> list[str]:
+    """Every read of the text, whole, in a larger one, quiet, the check, and of its UTF-8."""
     failures: list[str] = []
     wanted = _expected(case, 0)
     for name, read, attempt, valid in _reads(case):
         answer = _answer(read, text, 0, len(text))
         if answer != wanted:
             failures.append(f"read: {name}: {answer}, and not {wanted}")
-        before, after = _BEFORE[case.format], _AFTER[case.format]
-        larger, start = before + text + after, len(before)
+        larger: Text
+        if isinstance(text, str):
+            before, after = _BEFORE[case.format], _AFTER[case.format]
+            larger, start = before + text + after, len(before)
+        else:
+            octets_before, octets_after = _BEFORE_OCTETS[case.format], _AFTER_OCTETS[case.format]
+            larger, start = octets_before + text + octets_after, len(octets_before)
         expected = _expected(case, start)
         answer = _answer(read, larger, start, start + len(text))
         if answer != expected:
@@ -223,12 +308,28 @@ def judge(case: Case) -> list[str]:
             failures.append(f"try: {name}, the read that answers None: {tried}")
         if valid(text, 0, len(text)) is not (wanted[0] == "read"):
             failures.append(f"valid: is_valid of {name}: {wanted[0] != 'read'}")
-    if isinstance(case.outcome, Accepted):
-        failures += _judge_accepted(case, case.outcome)
+        if isinstance(text, str) and not _holds_a_lone_surrogate(text):
+            # The text's UTF-8 is read as the text is, an index counting its octets.
+            octets = text.encode()
+            answer = _answer(read, bytearray(octets), 0, len(octets))
+            converted = _in_octets(wanted, text)
+            if answer != converted:
+                failures.append(f"octets: {name} of the UTF-8: {answer}, and not {converted}")
     return failures
 
 
-def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
+def _holds_a_lone_surrogate(text: str) -> bool:
+    return any(0xD800 <= ord(c) < 0xE000 for c in text)
+
+
+def _in_octets(answer: tuple[object, ...], text: str) -> tuple[object, ...]:
+    """An answer whose index counts code points, with that index counting the text's octets."""
+    if answer[0] == "refused" and isinstance(answer[2], int):
+        return (*answer[:2], len(text[: answer[2]].encode()))
+    return answer
+
+
+def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:  # noqa: PLR0912 -- each write
     WRITTEN[case.id] += 1
     fragment = case.format == "fragment"
     tokens = _tokens(accepted.value)
@@ -239,12 +340,33 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     written = pointer.fragment() if fragment else str(pointer)
     if written != accepted.written:
         failures.append(f"written: {written!a}, and not {accepted.written!a}")
-    # The text written is read again, under the case's maximum and no minimum.
+    # The format writes, under the case's maximum and no minimum, which judges the text read and
+    # not the one spelling a write chooses: the pointer and its tokens alike.
     limit = {"max_length": case.options["max_length"]} if "max_length" in case.options else {}
-    again = (JsonPointerFragmentParser if fragment else JsonPointerParser)(**limit)
-    reread = again.try_parse(accepted.written or "")
+    writer = _format(case, limit)
+    writes: list[tuple[str, Callable[[], str]]] = [
+        ("write_json_pointer", lambda: writer.write_json_pointer(pointer)),
+        ("write_value", lambda: writer.write_value(tokens)),
+    ]
+    for name, write in writes:
+        try:
+            by_format: object = write()
+        except Exception as error:  # whatever else is raised fails the case, and not the run
+            by_format = error
+        if by_format != accepted.written:
+            failures.append(f"written: {name}: {by_format!a}, and not {accepted.written!a}")
+    # The text written is read again, under the case's maximum and no minimum.
+    reread = writer.try_read_json_pointer(accepted.written or "")
     if reread != pointer:
         failures.append(f"again: the written text is read as {reread!r}")
+    # The text as read is written as it is given, under the case's options.
+    if case.text is not None:
+        try:
+            given: object = _format(case).write_str(case.text)
+        except Exception as error:  # whatever else is raised fails the case, and not the run
+            given = error
+        if given != case.text:
+            failures.append(f"given: write_str: {given!a}, and not the text")
     if tokens:
         parent = pointer.parent
         if parent is None or parent.tokens != tuple(tokens[:-1]):
@@ -254,7 +376,9 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     if str(JsonPointer()) != "" or JsonPointer().tokens != ():
         failures.append("empty: the pointer of no token has text")
     if fragment:
-        read = JsonPointerFragmentParser(**case.options).try_parse(case.text or "")
+        read = _format(case).try_read_json_pointer(
+            case.text if case.text is not None else case.octets or b""
+        )
         if read != pointer:
             failures.append(f"fragment: the read is {read!r}")
     return failures
@@ -262,29 +386,61 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
 
 def _judge_value(case: Case) -> list[str]:
     assert isinstance(case.outcome, Written)
+    # A case of a value holds no options, and the suite's writer is held to no length: the format
+    # of the greatest bound writes it. The format of no option writes it exactly where its text is
+    # within the default maximum, since a write is held to the format's bounds.
     tokens = _tokens(case.value)
-    fragment = case.format == "fragment"
+    widest = _format(case, {"max_length": WIDEST[_form(case)]})
+    standard = FRAGMENT if _form(case) == "fragment" else STANDARD
     try:
         pointer = JsonPointer(tokens)
-        written = pointer.fragment() if fragment else str(pointer)
-    except JsonPointerParserError as error:
-        return [f"value: refused for {error!r}, and the case writes {case.outcome.text!a}"]
+        written = {
+            "write_value": widest.write_value(tokens),
+            "write_json_pointer": widest.write_json_pointer(pointer),
+            "the pointer's own": pointer.fragment() if _form(case) == "fragment" else str(pointer),
+        }
+        writable = widest.is_writable_value(tokens) and widest.is_writable_json_pointer(pointer)
+        held = len(case.outcome.text) <= standard.max_length
+        if standard.is_writable_value(tokens) is not held:
+            return [f"value: the format of no option holds the write to its maximum: {held}"]
     except Exception as error:  # whatever else is raised fails the case, and not the run
-        return [f"value: raised {error!r}"]
-    return [] if written == case.outcome.text else [f"value: {written!a}"]
+        return [f"value: raised {error!r}, and the case writes {case.outcome.text!a}"]
+    failures = [
+        f"value: {name}: {text!a}" for name, text in written.items() if text != case.outcome.text
+    ]
+    return failures if writable else [*failures, "value: is_writable answers False"]
 
 
 def _judge_value_refused(case: Case) -> list[str]:
-    # A case of a token to write that is refused: the verdict alone, and the port's own error, which
-    # is a plain ``ValueError`` and no refusal of a text.
+    # A case of a token to write that is refused: the verdict alone. The format's write of the
+    # tokens refuses them as unwritable, a ``JsonPointerTextError`` and no refusal of a text, and
+    # the pointer's own making refuses them with a plain ``ValueError``.
     tokens = _tokens(case.value)
+    fmt = _format(case)
+    failures = []
+    try:
+        fmt.write_value(tokens)
+    except JsonPointerTextError as error:
+        # The type names one reason, and the error is held to it whatever the type says.
+        reason: str = error.reason
+        if reason != "LONE_SURROGATE":
+            failures.append(f"value: write_value refused for {reason}")
+    except Exception as error:  # whatever else is raised fails the case, and not the run
+        failures.append(f"value: write_value raised {error!r}")
+    else:
+        failures.append("value: write_value wrote tokens that are refused")
+    if fmt.is_writable_value(tokens):
+        failures.append("value: is_writable_value answers True")
     try:
         JsonPointer(tokens)
     except ValueError as error:
-        return [] if type(error) is ValueError else [f"value: {error!r}"]
+        if type(error) is not ValueError:
+            failures.append(f"value: {error!r}")
     except Exception as error:  # whatever else is raised fails the case, and not the run
-        return [f"value: raised {error!r}"]
-    return ["value: a pointer was made of tokens that are refused"]
+        failures.append(f"value: raised {error!r}")
+    else:
+        failures.append("value: a pointer was made of tokens that are refused")
+    return failures
 
 
 def _judge_token(case: Case) -> list[str]:
@@ -322,7 +478,7 @@ def _expected(case: Case, start: int) -> tuple[object, ...]:
 
 
 def _answer(  # noqa: PLR0911 -- an answer for each kind of thing a read can give
-    read: Read, text: str, pos: int, endpos: int, *, raising: bool = True
+    read: Read, text: Text | bytearray, pos: int, endpos: int, *, raising: bool = True
 ) -> tuple[object, ...]:
     try:
         answer = read(text, pos, endpos)
@@ -444,13 +600,12 @@ def test_asks_every_case_there_is() -> None:
     marked = Counter(mark for case in cases for mark in case.capabilities)
     assert marked == CAPABILITIES
     assert marked.keys() >= DECLARED
-    # The cases that mark a capability the port lacks are skipped, and no others.
-    assert frozenset({"octets"}) == DECLARED
-    assert report.skipped == Counter({"octets": SKIPPED})
+    # The port lacks no capability, and skips no case.
+    assert frozenset() == DECLARED
+    assert report.skipped == Counter()
     assert sum(report.skipped.values()) == SKIPPED
-    assert report.run == TOTAL - SKIPPED == 3_381
+    assert report.run == TOTAL - SKIPPED == 3_903
     assert report.passed == report.run
-    assert all("octets" in case.capabilities for case in cases if case.capabilities & DECLARED)
     # The cases of an option below 0 are run, and each is refused.
     below = [
         case
@@ -511,9 +666,9 @@ def test_asks_the_writer_of_every_accepted_case_of_text() -> None:
         for case in cases
         if isinstance(case.outcome, Accepted) and case.format != "array-index"
     ]
-    assert len(WRITTEN) == len(accepted) == 1_120
-    assert sum(case.format == "fragment" for case in accepted) == 596
-    assert sum(case.format == "pointer" for case in accepted) == 524
+    assert len(WRITTEN) == len(accepted) == ACCEPTED
+    assert sum(case.format == "fragment" for case in accepted) == ACCEPTED_FRAGMENTS
+    assert sum(case.format == "pointer" for case in accepted) == ACCEPTED - ACCEPTED_FRAGMENTS
 
 
 def test_the_pin_is_one_commit_and_the_suite_is_that_commit() -> None:
@@ -547,12 +702,11 @@ def test_a_suite_that_is_not_fetched_fails(tmp_path: Path, monkeypatch: pytest.M
 
 
 def _planted(case: Case, **changes: Any) -> Report:
-    """The suite with one case changed, run as the real one is."""
-    suite = {
-        name: replace(family, cases=[case if c.id == case.id else c for c in family.cases])
-        for name, family in _suite().items()
-    }
-    return run_suite(suite)
+    """
+    The one case changed, run as the real suite is. A case is judged alone, and every other case
+    passes in the real report, so the cases beside it would add nothing but time.
+    """
+    return run_suite({"planted": Family(cases=[case])})
 
 
 def _first_and_last(select: Callable[[Case], bool]) -> list[Case]:
@@ -584,6 +738,9 @@ def _fails(case: Case, wrong: Case, checks: Checks) -> None:
     assert list(report.failed) == [case.id], case.id
     failed = frozenset(line.split(":")[0] for line in report.failed[case.id])
     allowed = checks if isinstance(checks, tuple) else (checks,)
+    # A text that UTF-8 encodes is read as its octets too, which a wrong read fails as well.
+    if case.text is not None and not _holds_a_lone_surrogate(case.text):
+        allowed = tuple(each | {"octets"} if "read" in each else each for each in allowed)
     assert failed in allowed, (case.id, sorted(failed), report.failed[case.id])
 
 
@@ -617,7 +774,9 @@ def test_finds_a_wrong_reason_and_a_wrong_index(fmt: str) -> None:
 @pytest.mark.parametrize("fmt", ["pointer", "fragment"])
 def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal(fmt: str) -> None:
     for case in _first_and_last(_is(Refused, fmt, options=False)):
-        _fails(case, replace(case, outcome=Accepted([], "")), _also_fragment(case, FLIPPED))
+        # Read where the case refuses, the text is also written as given, which refuses.
+        wrong = replace(case, outcome=Accepted([], ""))
+        _fails(case, wrong, _also_fragment(case, FLIPPED | {"given"}))
     for case in _first_and_last(_is(Accepted, fmt)):
         _fails(case, replace(case, outcome=Refused("START", 0)), FLIPPED)
 
@@ -689,15 +848,16 @@ def test_finds_a_wrong_constraint() -> None:
             assert isinstance(case.outcome, Broken)
             other = "max_length" if case.outcome.constraint == "min_length" else "min_length"
             _fails(case, replace(case, outcome=Broken(other)), READ)
-            _fails(case, replace(case, outcome=Accepted([], "")), _also_fragment(case, FLIPPED))
+            wrong = replace(case, outcome=Accepted([], ""))
+            _fails(case, wrong, _also_fragment(case, FLIPPED | {"given"}))
     # A constraint that is refused for the options, in place of one that is read.
     for case in _first_and_last(_is(Accepted, options=True)):
         _fails(case, replace(case, outcome=Broken("max_length")), FLIPPED)
 
 
-def _makes_a_parser(fmt: str, options: dict[str, int]) -> bool:
+def _makes_a_format(fmt: str, options: dict[str, int]) -> bool:
     try:
-        (JsonPointerFragmentParser if fmt == "fragment" else JsonPointerParser)(**options)
+        JsonPointerFormat(form="fragment" if fmt == "fragment" else "text", **options)  # type: ignore[arg-type]
     except ValueError:
         return False
     return True
@@ -707,7 +867,10 @@ def _after_options(case: Case, fmt: str) -> Checks:
     """What a change of the options fails: a read that is another answer than the case states."""
     match case.outcome:
         case Accepted():
-            return _also_fragment(case, (TOKENS | {"valid"}) - {"written"})
+            # The text written as given is judged by the planted options, and refused by them, and
+            # a planted maximum holds the format's write of the pointer too.
+            read = (TOKENS | {"valid", "given"}) - {"written"}
+            return (_also_fragment(case, read), _also_fragment(case, read | {"written"}))
         case Broken():
             # The planted options read the text, or refuse it for the other constraint.
             return (READ, FLIPPED)
@@ -727,7 +890,7 @@ def test_finds_a_wrong_option() -> None:
                     continue
                 for chosen in options:
                     planted = replace(case, options=chosen)
-                    if chosen != case.options and _makes_a_parser(fmt, chosen) and judge(planted):
+                    if chosen != case.options and _makes_a_format(fmt, chosen) and judge(planted):
                         plants.append((case, planted))
                         break
             assert plants, (fmt, kind)
@@ -735,7 +898,7 @@ def test_finds_a_wrong_option() -> None:
                 _fails(case, planted, _after_options(case, fmt))
 
 
-def test_finds_options_that_admit_something_and_a_parser_that_is_made_of_none() -> None:
+def test_finds_options_that_admit_something_and_a_format_that_is_made_of_none() -> None:
     for fmt in ("pointer", "fragment"):
         for case in _first_and_last(_is(NoParser, fmt)):
             _fails(case, replace(case, options={"max_length": 12}), OPTIONS)
@@ -814,20 +977,13 @@ def test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reache
                 assert failed == expected, (case.id, name, failed)
 
 
-def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:
+def test_a_wrong_answer_in_a_copy_of_each_file_fails_that_case_alone() -> None:
     suite = _suite()
     for name in FAMILIES:
         run = [c for c in suite[name].cases if not c.capabilities & DECLARED]
-        if not run:
-            # Every case of the file is of octets, which this port lacks.
-            assert name == "octets.json"
-            continue
         case = run[-1]
         wrong = _wrong(case)
-        changed = {
-            file: replace(family, cases=[wrong if c.id == case.id else c for c in family.cases])
-            for file, family in suite.items()
-        }
+        changed = {name: replace(suite[name], cases=[wrong if c.id == case.id else c for c in run])}
         assert list(run_suite(changed).failed) == [case.id], name
 
 

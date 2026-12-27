@@ -7,8 +7,9 @@ tokens of a pointer back as text. It does not evaluate a pointer against a docum
 application's.
 
 The standard library has no type for a JSON Pointer, so the value is a small immutable type of this
-library's own, `JsonPointer`, which holds the pointer's one text. The text is a `str`. No read takes
-`bytes`.
+library's own, `JsonPointer`, which holds the pointer's one text. A format, `JsonPointerFormat`,
+reads a text and writes one: a `str`, or the octets of its UTF-8 in a `bytes`, a `bytearray` or a
+`memoryview`.
 
 It is the Python port of the ltr8-jsonpointer project, whose hub is
 [ltr8-io/ltr8-jsonpointer](https://github.com/ltr8-io/ltr8-jsonpointer). Every port reads and
@@ -35,14 +36,15 @@ share.
 ## A first look
 
 ```python
-from ltr8.jsonpointer import JsonPointer
+from ltr8.jsonpointer import JsonPointer, JsonPointerFormat
 
-pointer = JsonPointer.parse("/foo/a~1b/0")
+STANDARD = JsonPointerFormat.STANDARD
+pointer = STANDARD.read_json_pointer("/foo/a~1b/0")
 pointer.tokens  # ('foo', 'a/b', '0')
-str(pointer)  # '/foo/a~1b/0'
+STANDARD.write_json_pointer(pointer)  # '/foo/a~1b/0'
 pointer.parent  # JsonPointer(('foo', 'a/b'))
 pointer.parent.child("~")  # JsonPointer(('foo', 'a/b', '~'))
-JsonPointer(["m~n", "c%d"]).fragment()  # '/m~0n/c%25d'
+JsonPointerFormat.FRAGMENT.write_value(["m~n", "c%d"])  # '/m~0n/c%25d'
 ```
 
 A text that is refused raises a `ValueError` that says why and where. The message holds no
@@ -52,40 +54,71 @@ character of the text:
 from ltr8.jsonpointer import JsonPointerSyntaxError
 
 try:
-    JsonPointer.parse("/a/~2")
+    STANDARD.read_json_pointer("/a/~2")
 except JsonPointerSyntaxError as error:
     error.reason  # 'ESCAPE'
     error.index  # 3
     str(error)  # "the '~' at index 3 is not followed by '0' or '1'"
 ```
 
-A URI fragment is read without its `#`, and every `%XX` stands for an octet of the pointer's UTF-8:
+A URI fragment is read without its `#`, and every `%XX` stands for an octet of the pointer's UTF-8.
+A read takes the octets of a text as well as a `str`:
 
 ```python
-JsonPointer.parse_fragment("/a%2Fb/%C3%A9").tokens  # ('a', 'b', 'é')
+FRAGMENT = JsonPointerFormat.FRAGMENT
+FRAGMENT.read_json_pointer("/a%2Fb/%C3%A9").tokens  # ('a', 'b', 'é')
+STANDARD.read_json_pointer(b"/caf\xc3\xa9").tokens  # ('café',)
 ```
 
-Beside each read is one whose name begins `try_`, which answers `None` where it refuses, and one
-that answers whether. The empty pointer is a pointer and no refusal, and so is true:
+Beside each read is one whose name begins `try_`, which answers `None` where it refuses, and
+`is_valid`, which answers whether. Neither raises, nor calls a refusal. The empty pointer is a
+pointer and no refusal, and so is true:
 
 ```python
-JsonPointer.try_parse("/a~")  # None
-JsonPointer.try_parse("")  # JsonPointer(())
-JsonPointer.is_valid("/a/b")  # True
+STANDARD.try_read_json_pointer("/a~")  # None
+STANDARD.try_read_json_pointer("")  # JsonPointer(())
+STANDARD.is_valid("/a/b")  # True
 ```
 
-A parser takes options on the length of the text, which it judges before it reads a character, and
-names the option in the refusal:
+A format is made of options on the length of the text, which it judges before it reads a
+character, and names the option in the refusal. A write is held to them as a read is:
 
 ```python
-from ltr8.jsonpointer import JsonPointerConstraintError, JsonPointerParser
+from ltr8.jsonpointer import JsonPointerConstraintError
 
-parser = JsonPointerParser(max_length=8, min_length=2)
-parser.parse("/foo")  # JsonPointer(('foo',))
+short = JsonPointerFormat(max_length=8, min_length=2)
+short.read_json_pointer("/foo")  # JsonPointer(('foo',))
 try:
-    parser.parse("/foo/bar")
+    short.read_json_pointer("/foo/bar/baz")
 except JsonPointerConstraintError as error:
     error.constraint  # 'MAX_LENGTH'
+short.is_writable_value(["foo", "bar", "baz"])  # False
+```
+
+A read can make a value of the caller's own, by a function handed each token in turn, as
+`functools.reduce` is, from a start. It is called only once the whole text is read:
+
+```python
+STANDARD.read_value("/a/b/c", lambda count, token: count + 1, 0)  # 3
+```
+
+A refusal of the caller's own is given to the format, and answers the exception that a refused read
+or write raises. It is handed the very text the read was given, its range, the format, and why:
+
+```python
+class Refusal:
+    def syntax(self, text, pos, endpos, fmt, reason, index):
+        return ValueError(f"no pointer: {reason} at {index}")
+
+    def length(self, text, pos, endpos, fmt, constraint, count, bound):
+        return ValueError(f"{count} code points, over {bound}")
+
+
+mine = JsonPointerFormat(max_length=4, read_refusal=Refusal())
+try:
+    mine.read_json_pointer("/abcd")
+except ValueError as error:
+    str(error)  # '5 code points, over 4'
 ```
 
 The questions of one token are functions:
@@ -101,7 +134,9 @@ is_after_last("-")  # True
 
 ## The public surface
 
-Everything is in `ltr8.jsonpointer`. The text is positional only, and each option is by keyword.
+Everything is in `ltr8.jsonpointer`. A text, a value and a refusal's arguments are positional only,
+and each option is by keyword. A text is a `str`, or its UTF-8 in `bytes`, a `bytearray` or a
+`memoryview` of bytes, the type `Octets`.
 
 | Task                                                | Name                                                            |
 | --------------------------------------------------- | --------------------------------------------------------------- |
@@ -109,72 +144,111 @@ Everything is in `ltr8.jsonpointer`. The text is positional only, and each optio
 | Its tokens, decoded                                 | `pointer.tokens`, a tuple of `str`                              |
 | Without its last token                              | `pointer.parent`, `None` for the pointer of no token            |
 | With one more token                                 | `pointer.child(token, /)`                                       |
-| Its text, and its fragment                          | `str(pointer)`, `pointer.fragment()`                            |
-| Read a pointer's text, and raise a refusal          | `JsonPointer.parse(text, /, pos=0, endpos=sys.maxsize)`         |
-| Read it, with `None` in place of a refusal          | `JsonPointer.try_parse`                                         |
-| Whether a text is a pointer                         | `JsonPointer.is_valid`                                          |
-| The same three for a fragment                       | `JsonPointer.parse_fragment`, `try_parse_fragment`, `is_valid_fragment` |
-| A parser of a pointer's text, made from options     | `JsonPointerParser(*, max_length=None, min_length=None)`; `parse`, `try_parse`, `is_valid` |
-| A parser of a fragment                              | `JsonPointerFragmentParser(*, max_length=None, min_length=None)` |
-| What a parser was made of                           | `parser.max_length`, `parser.min_length`                        |
+| Its text, and its fragment, held to no length       | `str(pointer)`, `pointer.fragment()`                            |
+| A format, made from options                         | `JsonPointerFormat(*, form="text", max_length=None, min_length=None, read_refusal=None, write_refusal=None)` |
+| The formats of no option                            | `JsonPointerFormat.STANDARD`, `JsonPointerFormat.FRAGMENT`      |
+| What holds in a format, the defaults included       | `fmt.form`, `fmt.max_length`, `fmt.min_length`                  |
+| The two forms                                       | `Form`: `'text'`, the pointer's text, and `'fragment'`, a URI fragment without its `#` |
+| Read a pointer, and raise a refusal                 | `fmt.read_json_pointer(text, /, pos=0, endpos=sys.maxsize)`     |
+| Read the text as it is given, judged                | `fmt.read_str(text, /, pos=0, endpos=sys.maxsize)`, a `str`     |
+| Read a value of the caller's, token by token        | `fmt.read_value(text, fold, start, /, pos=0, endpos=sys.maxsize)` |
+| Each read, with `None` in place of a refusal        | `fmt.try_read_json_pointer`, `try_read_str`, `try_read_value`   |
+| Whether a text is read                              | `fmt.is_valid(text, /, pos=0, endpos=sys.maxsize)`              |
+| Write a pointer, tokens, or a text as given         | `fmt.write_json_pointer(pointer, /)`, `write_value(tokens, /)`, `write_str(text, /)`, each a `str` |
+| Whether each write writes                           | `fmt.is_writable_json_pointer`, `is_writable_value`, `is_writable_str` |
+| A refusal of the caller's own                       | `JsonPointerFormat.ReadRefusal`, `JsonPointerFormat.WriteRefusal`, the methods each needs |
+| The library's refusals                              | `JsonPointerFormat.DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
 | Whether a token is an array index, and its value    | `is_array_index(token, /)`, `array_index(token, /)`             |
 | Whether a token is `-`                              | `is_after_last(token, /)`                                       |
 | A text that is no pointer or fragment               | `JsonPointerSyntaxError`: `reason`, `index`                     |
 | A text of a length the options refuse               | `JsonPointerConstraintError`: `constraint`, `bound`             |
 | Either of them                                      | `JsonPointerParserError`, a `ValueError`                        |
-| A token to write that holds a lone surrogate        | a plain `ValueError`, from `JsonPointer(...)` and `child`       |
-| The types of those names, to annotate with          | `Reason`, `Constraint`                                          |
+| Tokens to write that no form spells                 | `JsonPointerTextError`, a `ValueError`: `reason`, `'LONE_SURROGATE'` |
+| A token that holds a lone surrogate, made a pointer | a plain `ValueError`, from `JsonPointer(...)` and `child`       |
+| The types of those names, to annotate with          | `Reason`, `Constraint`, `TextReason`, `Form`, `Octets`          |
 
-A pointer is immutable, hashable, and equal to another of the same tokens, and it pickles. A parser
-is immutable too, hashable, equal to another of the same options, and it pickles. Make one, keep it,
-and share it between threads.
+A pointer is immutable, hashable, and equal to another of the same tokens, and it pickles. A format
+is immutable too, hashable, equal to another of the same options and the same refusals, and it
+pickles where its refusals do. Make one, keep it, and share it between threads.
+
+A refusal of the caller's is any object with the methods, called by position, each answering the
+exception to raise; a format refuses one that lacks a method with a `TypeError` when it is made.
+`ReadRefusal.syntax(text, pos, endpos, fmt, reason, index)` and
+`ReadRefusal.length(text, pos, endpos, fmt, constraint, count, bound)` are handed the very object
+the read was given and its range, held to the text. `WriteRefusal.syntax(text, fmt, reason, index)`
+is handed the caller's text, of `write_str` alone; `WriteRefusal.length(fmt, constraint, count,
+bound)` no text; and `WriteRefusal.unwritable(fmt, reason)` nothing of the tokens. The count is of
+code points, and is counted only for the refusal.
+
+### The calls of 1.0.0, and those that take their place
+
+| 1.0.0                                               | Now                                                             |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| `JsonPointer.parse(text, ...)`                      | `JsonPointerFormat.STANDARD.read_json_pointer(text, ...)`       |
+| `JsonPointer.try_parse`, `is_valid`                 | `STANDARD.try_read_json_pointer`, `STANDARD.is_valid`           |
+| `JsonPointer.parse_fragment(text, ...)`             | `JsonPointerFormat.FRAGMENT.read_json_pointer(text, ...)`       |
+| `JsonPointer.try_parse_fragment`, `is_valid_fragment` | `FRAGMENT.try_read_json_pointer`, `FRAGMENT.is_valid`         |
+| `JsonPointerParser(max_length=..., min_length=...)` | `JsonPointerFormat(max_length=..., min_length=...)`             |
+| `JsonPointerFragmentParser(...)`                    | `JsonPointerFormat(form="fragment", ...)`                       |
+| `parser.parse`, `try_parse`, `is_valid`             | `fmt.read_json_pointer`, `try_read_json_pointer`, `is_valid`    |
+| `str(pointer)`, `pointer.fragment()`                | unchanged, and held to no length; `fmt.write_json_pointer(pointer)` is held to the format's |
 
 ## Conformance to RFC 6901
 
-The library answers every case that it runs of the project's conformance suite, kept at the hub, at
-the commit its file `SUITE_PIN` names: 3,903 cases of 19 files. It runs 3,381 and skips 522, the
-cases of `octets`, a capability this port lacks, since it reads a `str` alone. It runs the 122 cases
-of a text that holds a lone surrogate, as a `str` can, and the 16 of a token to write that holds
-one. Each case is asked of the plain reads, of a parser made with its options or with none, of the
-read that answers `None`, of the one that answers whether, of a range of a larger text, and of the
-writer.
+The library answers every case of the project's conformance suite, kept at the hub, at the commit
+its file `SUITE_PIN` names: 3,903 cases of 19 files. It runs all 3,903 and skips none: the 522 cases
+of `octets`, the 122 of a text that holds a lone surrogate, as a `str` can, and the 16 of a token to
+write that holds one. Each case is asked of every read of the format made with its options, and of
+the constant where it has none: of a pointer, of the text as given and of a value folded from its
+tokens, raising and quiet, and the check; of a range of a larger text; and of the UTF-8 of each
+text a `str` holds, as a `bytearray`. Each text read is written back by every write, and read
+again.
 
 ## The limits
 
-Every read is limited in the code points of its text, before a character of it is read. The
-limits are the library's own, and RFC 6901 and RFC 3986 set none.
+Every read of a format is limited in the code points of its text, before a character of it is
+read, and every write of a format in the code points of the text it writes. The limits are the
+library's own, and RFC 6901 and RFC 3986 set none.
 
-| What is parsed                                | Default | Upper bound |
+| What is read and written                      | Default | Upper bound |
 | --------------------------------------------- | ------: | ----------: |
 | A JSON Pointer                                | 1,024   | 8,192       |
 | A JSON Pointer as a URI fragment              | 8,192   | 65,536      |
 
 - **A text over the default is refused** with a `JsonPointerConstraintError`, whose `constraint` is
   `'MAX_LENGTH'`, and not with a `JsonPointerSyntaxError`: the text is not malformed, the library
-  declines it. `parse` raises the two apart. `try_parse` and `is_valid` answer `None` and `False`
-  for both, so a caller who wants to tell them apart reads with `parse`. The message says code
-  points: `the text is of more code points than max_length 1024`.
-- **A caller raises the limit** with a parser, to the upper bound at most:
+  declines it. `read_json_pointer` raises the two apart. `try_read_json_pointer` and `is_valid`
+  answer `None` and `False` for both, so a caller who wants to tell them apart reads with
+  `read_json_pointer`. The message says code points: `the text is of more code points than
+  max_length 1024`.
+- **A caller raises the limit** with a format, to the upper bound at most:
 
   ```python
-  big = JsonPointerParser(max_length=4096)
+  big = JsonPointerFormat(max_length=4096)
   big.max_length  # 4096
-  big.parse("/" + "a" * 4000).tokens[0][:3]  # 'aaa'
+  big.read_json_pointer("/" + "a" * 4000).tokens[0][:3]  # 'aaa'
+  STANDARD.max_length  # 1024
   ```
 
-- **The upper bound is the last.** A `max_length` above it makes no parser, and there is no way to
-  say that there is no limit. A text beyond it takes a parser of one's own.
+- **The upper bound is the last.** A `max_length` above it makes no format, and there is no way to
+  say that there is no limit. A text beyond it takes a reader of one's own.
 - **`min_length` counts code points too**, and is refused first. Options that admit nothing are a
   `ValueError`: one below 0, a `max_length` above the upper bound, and a `min_length` above the
   `max_length` that is set or the default. A `max_length` of 0 admits the empty text alone.
 - **A character is one code point**, whatever its UTF-8: `/é` is 2 and `/😀` is 2, a lone surrogate
   counts 1, and in a fragment `%C3%A9` is 6. A text is counted as it is written, and a `str` is its
-  code points, so its length is the count and nothing is encoded or copied for it.
+  code points, so its length is the count and nothing is encoded or copied for it. Octets are
+  counted in code points too, by ltr8-unicode-units, each ill-formed part of UTF-8 as one, before
+  they are decoded.
 - **The length is judged before any character is read**, so a text that the options refuse is
   refused for that, whatever else is wrong with it.
 - **A read of a range holds the range alone.** What stands around it is no part of its size.
-- **Making a pointer and writing one are not limited.** A pointer made of tokens may be written
-  longer than a read admits.
+- **A write is held to the format's bounds, as a read is.** `STANDARD` refuses to write a pointer of
+  more than 1,024 code points, and the refusal is a `JsonPointerConstraintError` handed no text.
+  Making a pointer is not limited, and neither are `str(pointer)` and `pointer.fragment()`.
+- **A fragment written may be shorter than the one read**, since a write spells the fewest escapes.
+  So a fragment read under a `min_length` may be too short to write under it: `%41%41` reads to the
+  token `AA`, and writes as `/AA`. `write_str` writes the text as it was read.
 - **An array index has no limit**: a token is judged and not read, however many digits it has.
 
 ## What a read costs
@@ -186,29 +260,43 @@ given. No test of the library holds a clock.
 
 | One read                                                 | Python 3.11 | Python 3.15 | Memory (3.11) |
 | -------------------------------------------------------- | ----------: | ----------: | ------------: |
-| A pointer of 1,024 code points                           | 1.2 us      | 1.0 us      | 288 B         |
-| A pointer of 8,192 code points                           | 3.3 us      | 3.1 us      | 464 B         |
-| The same, `~0` repeated                                  | 40 us       | 46 us       | 1.5 KB        |
-| The same, `é~0` repeated                                 | 62 us       | 76 us       | 1.5 KB        |
-| The same, of characters of four octets                   | 24 us       | 24 us       | 464 B         |
-| A fragment of 8,192 code points                          | 11.5 us     | 10.3 us     | 1.4 KB        |
-| A fragment of 65,536 code points                         | 85 us       | 76 us       | 1.6 KB        |
-| The same, `%C3%A9` repeated (10,922 escapes)             | 0.66 ms     | 0.73 ms     | 219 KB        |
-| The same, `a%41` repeated                                | 0.74 ms     | 0.75 ms     | 230 KB        |
-| The same, `=` repeated and a `%41` last                  | 0.95 ms     | 0.95 ms     | 656 KB        |
+| A pointer of 1,024 code points                           | 1.2 us      | 0.9 us      | 260 B         |
+| A pointer of 8,192 code points                           | 3.2 us      | 2.9 us      | 260 B         |
+| The same, `~0` repeated                                  | 47 us       | 44 us       | 1.3 KB        |
+| The same, `é~0` repeated                                 | 68 us       | 74 us       | 1.3 KB        |
+| The same, of characters of four octets                   | 22 us       | 24 us       | 260 B         |
+| A fragment of 8,192 code points                          | 15 us       | 10 us       | 1.3 KB        |
+| A fragment of 65,536 code points                         | 112 us      | 76 us       | 1.3 KB        |
+| The same, `%C3%A9` repeated (10,922 escapes)             | 0.72 ms     | 0.70 ms     | 219 KB        |
+| The same, `a%41` repeated                                | 0.78 ms     | 0.75 ms     | 230 KB        |
+| The same, `=` repeated and a `%41` last                  | 0.98 ms     | 0.94 ms     | 656 KB        |
 | A pointer of 3 characters, from a document of 2 million  | 0.9 us      | 0.7 us      | 284 B         |
-| A text of 100 million characters, refused for its length | 1.1 us      | 1.3 us      | 2 KB          |
+| A text of 100 million characters, refused for its length | 1.7 us      | 1.3 us      | 1.6 KB        |
+
+| One read of octets                                       | Python 3.11 | Python 3.15 | Memory (3.11) |
+| -------------------------------------------------------- | ----------: | ----------: | ------------: |
+| A pointer of 8,192 code points                           | 6.8 us      | 6.8 us      | 9.8 KB        |
+| The same, of characters of four octets, a `bytearray`    | 54 us       | 56 us       | 165 KB        |
+| A fragment of 65,536 code points                         | 0.21 ms     | 0.14 ms     | 68 KB         |
+| The same, `%C3%A9` repeated, a `memoryview`              | 1.2 ms      | 1.2 ms      | 285 KB        |
+| A pointer of 3 octets, from a document of 2 million      | 3.5 us      | 3.6 us      | 1.9 KB        |
+
+| One write                                                | Python 3.11 | Python 3.15 | Memory (3.11) |
+| -------------------------------------------------------- | ----------: | ----------: | ------------: |
+| A pointer of 8,192 code points                           | 0.3 us      | 0.3 us      | 132 B         |
+| The same, of its tokens                                  | 40 us       | 47 us       | 8.6 KB        |
+| A fragment of a pointer of `é~0` repeated, 8,192 code points | 0.89 ms | 0.94 ms     | 1.0 MB        |
 
 | The dearest refusal of each kind                                 | Python 3.11 | Python 3.15 | Memory (3.11) |
 | ---------------------------------------------------------------- | ----------: | ----------: | ------------: |
-| A pointer of 8,192 code points, the `~` last                     | 3.8 us      | 3.7 us      | 2.3 KB        |
-| The same, `~0` repeated                                          | 42 us       | 45 us       | 2.3 KB        |
-| The same, `é~0` repeated                                         | 63 us       | 76 us       | 2.3 KB        |
-| The same, a lone surrogate last                                  | 22 us       | 23 us       | 2.2 KB        |
-| A fragment of 65,536 code points, a character or `%` last        | 66 us       | 61 us       | 2.1 KB        |
-| The same, `a%41` repeated                                        | 0.58 ms     | 0.6 ms      | 2.1 KB        |
-| The same, `%C3%A9` repeated, a fault of UTF-8 last               | 1.3 ms      | 0.81 ms     | 219 KB        |
-| The same, `%C3%A9` repeated, the `~` last                        | 1.3 ms      | 0.83 ms     | 219 KB        |
+| A pointer of 8,192 code points, the `~` last                     | 4.0 us      | 3.7 us      | 1.6 KB        |
+| The same, `~0` repeated                                          | 48 us       | 45 us       | 1.6 KB        |
+| The same, `é~0` repeated                                         | 72 us       | 75 us       | 1.6 KB        |
+| The same, a lone surrogate last                                  | 20 us       | 22 us       | 1.7 KB        |
+| A fragment of 65,536 code points, a character or `%` last        | 93 us       | 56 us       | 1.6 KB        |
+| The same, `a%41` repeated                                        | 0.62 ms     | 0.6 ms      | 1.6 KB        |
+| The same, `%C3%A9` repeated, a fault of UTF-8 last               | 1.3 ms      | 0.80 ms     | 219 KB        |
+| The same, `%C3%A9` repeated, the `~` last                        | 1.3 ms      | 0.81 ms     | 219 KB        |
 
 - **The worst memory is ten times the code points**, for a fragment of `=` signs that holds an
   escape: the text is made into octets with each `=` written as three, which `binascii.a2b_qp` needs
@@ -221,6 +309,13 @@ given. No test of the library holds a clock.
 - **A pointer's text is not copied.** A read of a whole `str` holds that `str` itself, and the
   `JsonPointer` is 40 bytes beyond it. A part of a larger text is copied once, and nothing of what
   stands around it.
+- **Octets are decoded once**, the range alone, after their length is counted, in place, by
+  ltr8-unicode-units. A pointer's octets are judged as UTF-8 and then decoded, and a fragment's are
+  judged by its grammar first, then decoded as ASCII and read as a `str` is. So a read of octets
+  costs about twice the read of the `str`, and holds the decoded text.
+- **A write of a pointer answers the text the pointer holds**, after its length is judged; a write
+  of tokens joins them once, and a fragment's write encodes each octet beyond the production as
+  `pointer.fragment()` does.
 - **A text of ASCII alone is not looked at for a lone surrogate**: `str.isascii` is answered at
   once. A text beyond ASCII is searched for one, by ltr8-unicode-units, within the length limit and
   with no copy.
@@ -230,10 +325,15 @@ given. No test of the library holds a clock.
 
 ## Rules a newcomer meets
 
-- **A text is a `str`**, and an index counts code points from the start of the text. A `bytes` is a
-  `TypeError`: decode it first. A text that holds a lone surrogate is refused, for `ENCODING`.
-  `JsonPointer("abc")` is a `TypeError`, since a `str` is an iterable of `str`: read a text with
-  `JsonPointer.parse`.
+- **A text is a `str` or its octets.** In a `str` an index counts code points from the start of the
+  text, and in octets it counts octets. Octets are read in place: a `memoryview` is taken of them,
+  nothing outside the range is copied, the range is decoded once its length is judged, and the view
+  is let go before the read answers, so a `bytearray` may be resized after it. A `memoryview` of
+  items wider than a byte, or not of one run, is a `TypeError`. A text that holds a lone surrogate
+  is refused, for `ENCODING`, and so are octets that are no UTF-8. `JsonPointer("abc")` is a
+  `TypeError`, since a `str` is an iterable of `str`: read a text with a format.
+- **A write answers a `str`**, and writes no octets: `.encode()` makes them. A write of a value of
+  the wrong type is a `TypeError`, and not a refusal.
 - **The reasons are five**: `CHARACTER`, `PERCENT`, `ENCODING`, `START` and `ESCAPE`. A constraint
   is `MIN_LENGTH` or `MAX_LENGTH`. The reason, the index and the constraint are the same in every
   port, and a message is this port's own. A minor version may add a reason or a constraint; a
@@ -264,9 +364,9 @@ given. No test of the library holds a clock.
 
   ```python
   document = "pointer=/a/b~"
-  JsonPointer.parse(document, 8, 12).tokens  # ('a', 'b')
-  JsonPointer.try_parse(document, 8)  # None
-  JsonPointer.try_parse_fragment(document, 8)  # None
+  STANDARD.read_json_pointer(document, 8, 12).tokens  # ('a', 'b')
+  STANDARD.try_read_json_pointer(document, 8)  # None
+  FRAGMENT.try_read_json_pointer(document, 8)  # None
   ```
 
 - **A `str` subclass is read as the `str` it is.** None of its own methods is run, and the value
@@ -274,17 +374,21 @@ given. No test of the library holds a clock.
 - **A pointer is no collection.** It has no `len`, and the empty pointer is true. Count with
   `len(pointer.tokens)`.
 - **An option is unset where it is `None`, and a 0 is a number.** A `bool` is no number, and neither
-  is a `float` that equals one: both are a `TypeError`. A parser holds plain `int`s of its own, and
+  is a `float` that equals one: both are a `TypeError`. A format holds plain `int`s of its own, and
   not the caller's objects.
+- **A value function is the caller's to type.** `read_value` answers what the function last
+  answered, and a function that answers `None` at the last token is a `TypeError`, so that `None`
+  from `try_read_value` is a refusal alone.
 - **The message of a refusal, `str(error)`, can be logged whatever the text.** It holds numbers and
-  no character of the text. A `JsonPointerSyntaxError` has no attribute that holds the text, but
-  its traceback does hold it, as any exception's does: a caller who keeps errors drops that with
-  `error.with_traceback(None)`.
+  no character of the text. A `JsonPointerSyntaxError` has no attribute that holds the text, and
+  is raised with no `__cause__` and no `__context__`, but its traceback does hold the text, as any
+  exception's does: a caller who keeps errors drops that with `error.with_traceback(None)`.
 - **An argument of the wrong type is a `TypeError`**, also from a read whose name begins `try_`.
 - **A token that holds a lone surrogate is refused when a pointer is made of it**, with a plain
   `ValueError`, since no UTF-8 writes it. No text is read, so there is no reason and no index. The
   message names the token's place, as `the token 2 holds a lone surrogate...`, and from `child` it
-  says only `the token`.
+  says only `the token`. A format's `write_value` of such tokens refuses them as unwritable, a
+  `JsonPointerTextError` whose `reason` is `'LONE_SURROGATE'`, before it judges their length.
 
 ## Why the standard library's answers differ
 

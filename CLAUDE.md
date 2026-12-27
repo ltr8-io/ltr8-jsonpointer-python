@@ -6,14 +6,15 @@ private:
 
 | File | What it holds |
 |---|---|
-| `_read.py` | The read: the range that `pos` and `endpos` give, the options and their judgement of the length in code points, the layers of what is judged, the octets of a fragment, and the refusal of a text |
+| `_read.py` | The read, which answers a fault and raises none: the range that `pos` and `endpos` give, the view of octets, the judgement of the length in code points, the layers of what is judged, of a `str` and of octets, and the octets of a fragment |
+| `_format.py` | `JsonPointerFormat`: its options, its reads and writes, the protocols of a refusal, and the library's refusals and their messages |
 | `_tokens.py` | `is_array_index`, `array_index` and `is_after_last`, over the token as text |
-| `_pointer.py` | `JsonPointer`, with the writer of a pointer and of a fragment, and the parsers `JsonPointerParser` and `JsonPointerFragmentParser` |
+| `_pointer.py` | `JsonPointer`, with the writer of a pointer and of a fragment |
 | `_errors.py` | The refusals and the types of their values |
 
 **The value is the library's own `JsonPointer`, which holds one plain `str`: the pointer's text.**
 Python has no type for a pointer. Its tokens are made from the text when asked, and are never held.
-The text is a `str`, and no read takes `bytes`. The port reads the grammar itself, since the host's
+A text is a `str` or its UTF-8 as octets. The port reads the grammar itself, since the host's
 nearest readers read more than RFC 6901 does (`tests/test_host.py` runs each). The host is used for
 what it does exactly: ltr8-unicode-units judges an octet sequence as UTF-8 and finds a text's
 first lone surrogate, `binascii.a2b_qp` turns the
@@ -33,7 +34,7 @@ describes the flow across repositories. The hub holds what every port shares:
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets`, and 522 cases are skipped;
+  port lacks. This port lacks none, and no case is skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
 Three of the project's rules bear on every change here:
@@ -90,8 +91,9 @@ characters. No test alone needs more than 0.25 GB, measured, and a run of all of
 - `LTR8_HUB_JSONPOINTER` names another checkout of the hub to read the cases of, so that a change to
   the suite is tried before the pin moves. With it, the hub's `ltr8cases.py plant` shows that the
   reader finds a fault: give `--out` a directory `conformance/cases` within the one it names.
-- `python scripts/measure.py` prints the time and the memory of a read and of the dearest refusal at
-  the greatest lengths, which the README's What a read costs states. No test holds a clock.
+- `python scripts/measure.py` prints the time and the memory of a read, of a str and of octets, of
+  a write, and of the dearest refusal at the greatest lengths, which the README's What a read
+  costs states. No test holds a clock.
 
 ## Shipping a change
 
@@ -155,20 +157,20 @@ owner's GitHub no-reply address.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 3,903 at the pin, of which 3,381 are run and
-  522, the cases of `octets`, are skipped (the port lacks that capability), with the count of each
-  file asserted (`test_conformance_suite.py::test_answers_every_case` and
-  `::test_asks_every_case_there_is`). Each is asked of the plain read, of a parser made with its
-  options or with none, of the read that answers None, of the one that answers whether, of a range
-  of a larger text, and of the writer
-  (`::test_asks_the_writer_of_every_accepted_case_of_text`). A case is never changed to fit the
-  port.
+- **Every case of the suite is asked, and passes**: 3,903 at the pin, all run and none skipped,
+  with the count of each file asserted (`test_conformance_suite.py::test_answers_every_case` and
+  `::test_asks_every_case_there_is`). Each is asked of every read of the format made with its
+  options, and of the constant where it has none, raising and quiet, and the check; of a range of a
+  larger text; of the UTF-8 of each text a `str` holds; and each text read of every write and read
+  again (`::test_asks_the_writer_of_every_accepted_case_of_text`). A case of a value, which holds no
+  options, is written by the format of the greatest bound, and the format of no option is held to
+  write it exactly where it is within the default. A case is never changed to fit the port.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`test_conformance_suite.py::test_a_suite_that_is_not_fetched_fails` and
   `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
   cases fails it, in each member a case can state and in the last case of each file
   (`::test_finds_a_wrong_reason_and_a_wrong_index` and the tests after it, and
-  `::test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file`).
+  `::test_a_wrong_answer_in_a_copy_of_each_file_fails_that_case_alone`).
 - **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`). A `refused`
   that carries a `value` is a fault here, and so is a case that writes a value and holds options
   (`::test_a_value_is_read_with_no_options_and_a_text_with_them`). `suite_reader.py` knows nothing
@@ -202,14 +204,14 @@ broken.
   `::test_the_default_admits_8192_code_points_of_a_fragment_and_refuses_one_more`,
   `::test_the_upper_bound_of_a_pointer_is_8192_code_points_and_no_more`,
   `::test_the_upper_bound_of_a_fragment_is_65536_code_points_and_no_more`). Options that admit
-  nothing make no parser, each rule once, with its message (`test_options.py::
-  test_options_that_admit_nothing_make_no_parser_each_rule_once_with_its_message`).
+  nothing make no format, each rule once, with its message (`test_options.py::
+  test_options_that_admit_nothing_make_no_format_each_rule_once_with_its_message`).
 - **A text over the limit is refused without a look at it or a copy of it**, whatever its size
   (`test_limits.py::test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy`), and a
-  text within the limit that is beyond ASCII is counted in a copy of itself at most
-  (`::test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_most`). The
-  counting functions agree with the encoding over every short text
-  (`::test_the_counting_functions_agree_with_the_encoding_over_every_short_text`).
+  text within the limit that is beyond ASCII is counted and copied nowhere
+  (`::test_a_text_within_the_limit_beyond_ascii_is_counted_and_copied_nowhere`). Octets are counted
+  in code points too, each ill-formed part of UTF-8 as one
+  (`test_options.py::test_a_text_is_counted_in_its_code_points`).
 - **A read of the greatest fragment holds 1.6 KB, and no more than ten times its octets for any
   text**: a pattern with no possessive group holds 4.3 MB
   (`test_limits.py::test_the_greatest_fragment_holds_a_small_multiple_of_its_octets`).
@@ -248,8 +250,11 @@ broken.
   token of a million digits is judged in no time, and holds no memory
   (`::test_a_token_of_a_million_digits_is_judged_and_never_made_an_int`,
   `::test_a_long_run_of_digits_holds_no_memory_though_an_int_of_it_would`).
-- **A text is a `str`**, and `bytes` is a `TypeError`, also from a read whose name begins `try_`
-  (`test_reads.py::test_a_text_is_a_str`). The text is positional only, an index is an integer
+- **A text is a `str` or octets**, a `bytes`, a `bytearray` or a `memoryview` of bytes, and anything
+  else is a `TypeError`, also from a read whose name begins `try_`
+  (`test_reads.py::test_a_text_is_a_str_or_octets`). Octets are read in place and let go before the
+  read answers, a refused one too, so that a `bytearray` may be resized after it
+  (`test_format.py::test_octets_are_read_in_place_and_a_bytearray_is_let_go`). The text is positional only, an index is an integer
   (`::test_the_text_is_positional_only_and_an_index_is_an_integer`). A `str` as the list of tokens
   is a `TypeError` (`::test_a_str_is_no_list_of_tokens` and
   `test_pointer.py::test_a_pointer_cannot_be_made_of_the_text_that_it_reads`).
@@ -263,12 +268,31 @@ broken.
   is its own (`::test_the_length_of_a_part_is_its_own`).
 - **An option is a whole number, and a `bool` is none**, made a plain `int` before it is compared
   (`test_options.py::test_an_option_is_made_a_plain_int_before_it_is_compared`)
-  (`test_options.py::test_an_option_that_is_no_whole_number_is_a_type_error`). A parser holds plain
-  `int`s, is equal to another of the same options, hashes alike, pickles whole and is immutable
-  (`::test_a_parser_holds_plain_ints_and_not_the_callers_objects`,
-  `::test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
-  `::test_a_parser_is_immutable`). Every option is by keyword
-  (`::test_every_option_is_by_keyword`).
+  (`test_options.py::test_an_option_that_is_no_whole_number_is_a_type_error`). A format holds plain
+  `int`s, answers the option in force, is equal to another of the same options and refusals,
+  hashes alike, pickles whole and is immutable
+  (`::test_a_format_holds_plain_ints_and_not_the_callers_objects`,
+  `::test_an_accessor_answers_the_option_in_force`,
+  `::test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
+  `::test_a_format_is_immutable`). Every option is by keyword
+  (`::test_every_option_is_by_keyword`), and a refusal that lacks a method makes no format
+  (`::test_a_refusal_lacking_a_method_makes_no_format`).
+- **A refusal of the caller's is handed the very text, its range, the format and why**, a write's
+  `length` no text and its `unwritable` nothing of the tokens
+  (`test_format.py::test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why`,
+  `::test_a_write_refusal_is_handed_text_and_never_the_value`). A quiet read and a check raise no
+  exception in the library's frames and call no refusal
+  (`::test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception`). The library's
+  refusals hold nothing of what they are handed
+  (`::test_the_librarys_refusals_hold_nothing_of_what_they_are_handed`).
+- **What a format writes it reads back, and what it reads it writes**, but where a fragment's fewest
+  escapes are shorter than a `min_length` the text read was within
+  (`test_format.py::test_a_refused_write_answers_nothing_and_a_written_text_reads_back`,
+  `::test_what_a_format_reads_it_writes_but_where_a_bound_judges_the_spelling`). A write is held to
+  the format's bounds; `str(pointer)` and `pointer.fragment()` are not
+  (`test_pointer.py::test_writing_and_making_are_not_limited`).
+- **A caller binds each type to one read and one write by their type hints alone**
+  (`test_format.py::test_a_caller_binds_each_type_by_shape`).
 - **The message of a refusal quotes nothing of the text**, is exactly the one stated, and is the
   same where `sys.set_int_max_str_digits` is low
   (`test_refusals.py::test_the_message_of_a_character_quotes_nothing_of_it`,
@@ -300,26 +324,38 @@ broken.
 
 ## Its design in Python
 
-These are this port's own choices, in Python's idiom.
+These are this port's own choices, in Python's idiom. The shape every Python port of the format
+rework keeps is the same; this is the part of it this library has.
 
-- The value is `JsonPointer`, of the one text. Its `tokens` are a new tuple on each call. A `bytes`
-  text is a `TypeError`, so the port reads no octets: it lacks the capability `octets`, 522 cases
-  are skipped, and the 122 of a lone surrogate are run.
-- An index, `pos` and `endpos` count code points. The length of a text is its code points, a lone
-  surrogate one: the range `pos` and `endpos` give is its length, and no text is encoded for it.
-- An option is unset where it is `None`, and a 0 is a number. A parser that was given the default
-  is not equal to one that was given nothing.
+- The value is `JsonPointer`, of the one text. Its `tokens` are a new tuple on each call.
+- A format is made by its constructor in one call, each option by keyword, and is immutable: the
+  constructor is the builder. `STANDARD` and `FRAGMENT` are class attributes, equal to
+  `JsonPointerFormat()` and `JsonPointerFormat(form="fragment")`. An accessor answers the option in
+  force, the default included, so a format given the default equals one given nothing.
+- There are no overloads. One read takes a `str` or octets, and `pos` and `endpos` as `re` does. In
+  a `str` an index counts code points, and in octets octets. Octets are taken as one `memoryview`
+  of bytes, released before the read answers, and the range is decoded once its length is judged.
+  The length of either is its code points, a lone surrogate one, and an ill-formed part of UTF-8
+  one.
+- A write answers a `str`, and writes no octets. A sink, a list of parts or an `io.StringIO`, would
+  cost the caller a join that the `str` already is.
+- `read_value` folds the tokens from a start, as `functools.reduce` does, so a value of the
+  caller's is made with no list between. A fold whose last value is `None` is a `TypeError`, so
+  that `None` from `try_read_value` is a refusal alone.
+- A refusal of the caller's is any object with the methods the protocols name, checked when the
+  format is made, called by position, and answering the exception that is raised. The library's
+  are `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL`, which ignore the text they are handed.
+- The read answers a fault, a small tuple, and raises nothing, so that a quiet read and a check
+  raise no exception, call no refusal and make no message. A refusal is raised outside any
+  `except`, so that its `__context__` is `None`.
 - The reasons and constraints are strings, `Reason` and `Constraint`, the suite's, and a constraint
-  is its option's name in upper case.
-- A token to write that holds a lone surrogate is a plain `ValueError`. A refusal of the options is
-  a `ValueError`, the `TypeError` where an option is of a wrong type. A
-  refusal for the length is a `JsonPointerConstraintError`, with no count and no index.
-- `try_parse` answers None for every refusal, and only for a refusal: a wrong type still raises.
-  `is_valid` is `try_parse(...) is not None`.
+  is its option's name in upper case. `TextReason` is a write's of tokens no form spells.
+- A token to write that holds a lone surrogate is a plain `ValueError` from `JsonPointer(...)` and
+  `child`, and a `JsonPointerTextError` from a format's `write_value`. A refusal of the options is
+  a `ValueError`, the `TypeError` where an option is of a wrong type. A refusal for the length is a
+  `JsonPointerConstraintError`, with no count and no index.
 - The octets of a fragment are made by `binascii.a2b_qp`, which reads `=` and two digits in C. The
   grammar has been judged first, so that no line end or space reaches it, and a `=` that the
   fragment holds is escaped.
 - The index of an encoding fault in a fragment is found by halving the number of escapes before
   it, each step a `str.count` in C.
-- The port has no read of octets as a text, and no read that answers why a text is refused without
-  raising it, for the surface asks neither of Python.
