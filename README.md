@@ -39,9 +39,9 @@ share.
 from ltr8.jsonpointer import JsonPointer, JsonPointerFormat
 
 STANDARD = JsonPointerFormat.STANDARD
-pointer = STANDARD.read_json_pointer("/foo/a~1b/0")
+pointer = STANDARD.read("/foo/a~1b/0")
 pointer.tokens  # ('foo', 'a/b', '0')
-STANDARD.write_json_pointer(pointer)  # '/foo/a~1b/0'
+STANDARD.write(pointer)  # '/foo/a~1b/0'
 pointer.parent  # JsonPointer(('foo', 'a/b'))
 pointer.parent.child("~")  # JsonPointer(('foo', 'a/b', '~'))
 JsonPointerFormat.FRAGMENT.write_value(["m~n", "c%d"])  # '/m~0n/c%25d'
@@ -54,7 +54,7 @@ character of the text:
 from ltr8.jsonpointer import JsonPointerSyntaxError
 
 try:
-    STANDARD.read_json_pointer("/a/~2")
+    STANDARD.read("/a/~2")
 except JsonPointerSyntaxError as error:
     error.reason  # 'ESCAPE'
     error.index  # 3
@@ -66,8 +66,8 @@ A read takes the octets of a text as well as a `str`:
 
 ```python
 FRAGMENT = JsonPointerFormat.FRAGMENT
-FRAGMENT.read_json_pointer("/a%2Fb/%C3%A9").tokens  # ('a', 'b', 'é')
-STANDARD.read_json_pointer(b"/caf\xc3\xa9").tokens  # ('café',)
+FRAGMENT.read("/a%2Fb/%C3%A9").tokens  # ('a', 'b', 'é')
+STANDARD.read(b"/caf\xc3\xa9").tokens  # ('café',)
 ```
 
 Beside each read is one whose name begins `try_`, which answers `None` where it refuses, and
@@ -75,8 +75,8 @@ Beside each read is one whose name begins `try_`, which answers `None` where it 
 pointer and no refusal, and so is true:
 
 ```python
-STANDARD.try_read_json_pointer("/a~")  # None
-STANDARD.try_read_json_pointer("")  # JsonPointer(())
+STANDARD.try_read("/a~")  # None
+STANDARD.try_read("")  # JsonPointer(())
 STANDARD.is_valid("/a/b")  # True
 ```
 
@@ -87,9 +87,9 @@ character, and names the option in the refusal. A write is held to them as a rea
 from ltr8.jsonpointer import JsonPointerConstraintError
 
 short = JsonPointerFormat(max_length=8, min_length=2)
-short.read_json_pointer("/foo")  # JsonPointer(('foo',))
+short.read("/foo")  # JsonPointer(('foo',))
 try:
-    short.read_json_pointer("/foo/bar/baz")
+    short.read("/foo/bar/baz")
 except JsonPointerConstraintError as error:
     error.constraint  # 'MAX_LENGTH'
 short.is_writable_value(["foo", "bar", "baz"])  # False
@@ -116,7 +116,7 @@ class Refusal:
 
 mine = JsonPointerFormat(max_length=4, read_refusal=Refusal())
 try:
-    mine.read_json_pointer("/abcd")
+    mine.read("/abcd")
 except ValueError as error:
     str(error)  # '5 code points, over 4'
 ```
@@ -149,13 +149,13 @@ and each option is by keyword. A text is a `str`, or its UTF-8 in `bytes`, a `by
 | The formats of no option                            | `JsonPointerFormat.STANDARD`, `JsonPointerFormat.FRAGMENT`      |
 | What holds in a format, the defaults included       | `fmt.form`, `fmt.max_length`, `fmt.min_length`                  |
 | The two forms                                       | `Form`: `'text'`, the pointer's text, and `'fragment'`, a URI fragment without its `#` |
-| Read a pointer, and raise a refusal                 | `fmt.read_json_pointer(text, /, pos=0, endpos=sys.maxsize)`     |
+| Read a pointer, and raise a refusal                 | `fmt.read(text, /, pos=0, endpos=sys.maxsize)`     |
 | Read the text as it is given, judged                | `fmt.read_str(text, /, pos=0, endpos=sys.maxsize)`, a `str`     |
 | Read a value of the caller's, token by token        | `fmt.read_value(text, fold, start, /, pos=0, endpos=sys.maxsize)` |
-| Each read, with `None` in place of a refusal        | `fmt.try_read_json_pointer`, `try_read_str`, `try_read_value`   |
+| Each read, with `None` in place of a refusal        | `fmt.try_read`, `try_read_str`, `try_read_value`   |
 | Whether a text is read                              | `fmt.is_valid(text, /, pos=0, endpos=sys.maxsize)`              |
-| Write a pointer, tokens, or a text as given         | `fmt.write_json_pointer(pointer, /)`, `write_value(tokens, /)`, `write_str(text, /)`, each a `str` |
-| Whether each write writes                           | `fmt.is_writable_json_pointer`, `is_writable_value`, `is_writable_str` |
+| Write a pointer, tokens, or a text as given         | `fmt.write(pointer, /)`, `write_value(tokens, /)`, `write_str(text, /)`, each a `str` |
+| Whether each write writes                           | `fmt.is_writable`, `is_writable_value`, `is_writable_str` |
 | A refusal of the caller's own                       | `JsonPointerFormat.ReadRefusal`, `JsonPointerFormat.WriteRefusal`, the methods each needs |
 | The library's refusals                              | `JsonPointerFormat.DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
 | Whether a token is an array index, and its value    | `is_array_index(token, /)`, `array_index(token, /)`             |
@@ -184,14 +184,14 @@ code points, and is counted only for the refusal.
 
 | 1.0.0                                               | Now                                                             |
 | --------------------------------------------------- | --------------------------------------------------------------- |
-| `JsonPointer.parse(text, ...)`                      | `JsonPointerFormat.STANDARD.read_json_pointer(text, ...)`       |
-| `JsonPointer.try_parse`, `is_valid`                 | `STANDARD.try_read_json_pointer`, `STANDARD.is_valid`           |
-| `JsonPointer.parse_fragment(text, ...)`             | `JsonPointerFormat.FRAGMENT.read_json_pointer(text, ...)`       |
-| `JsonPointer.try_parse_fragment`, `is_valid_fragment` | `FRAGMENT.try_read_json_pointer`, `FRAGMENT.is_valid`         |
+| `JsonPointer.parse(text, ...)`                      | `JsonPointerFormat.STANDARD.read(text, ...)`       |
+| `JsonPointer.try_parse`, `is_valid`                 | `STANDARD.try_read`, `STANDARD.is_valid`           |
+| `JsonPointer.parse_fragment(text, ...)`             | `JsonPointerFormat.FRAGMENT.read(text, ...)`       |
+| `JsonPointer.try_parse_fragment`, `is_valid_fragment` | `FRAGMENT.try_read`, `FRAGMENT.is_valid`         |
 | `JsonPointerParser(max_length=..., min_length=...)` | `JsonPointerFormat(max_length=..., min_length=...)`             |
 | `JsonPointerFragmentParser(...)`                    | `JsonPointerFormat(form="fragment", ...)`                       |
-| `parser.parse`, `try_parse`, `is_valid`             | `fmt.read_json_pointer`, `try_read_json_pointer`, `is_valid`    |
-| `str(pointer)`, `pointer.fragment()`                | unchanged, and held to no length; `fmt.write_json_pointer(pointer)` is held to the format's |
+| `parser.parse`, `try_parse`, `is_valid`             | `fmt.read`, `try_read`, `is_valid`    |
+| `str(pointer)`, `pointer.fragment()`                | unchanged, and held to no length; `fmt.write(pointer)` is held to the format's |
 
 ## Conformance to RFC 6901
 
@@ -217,16 +217,16 @@ library's own, and RFC 6901 and RFC 3986 set none.
 
 - **A text over the default is refused** with a `JsonPointerConstraintError`, whose `constraint` is
   `'MAX_LENGTH'`, and not with a `JsonPointerSyntaxError`: the text is not malformed, the library
-  declines it. `read_json_pointer` raises the two apart. `try_read_json_pointer` and `is_valid`
+  declines it. `read` raises the two apart. `try_read` and `is_valid`
   answer `None` and `False` for both, so a caller who wants to tell them apart reads with
-  `read_json_pointer`. The message says code points: `the text is of more code points than
+  `read`. The message says code points: `the text is of more code points than
   max_length 1024`.
 - **A caller raises the limit** with a format, to the upper bound at most:
 
   ```python
   big = JsonPointerFormat(max_length=4096)
   big.max_length  # 4096
-  big.read_json_pointer("/" + "a" * 4000).tokens[0][:3]  # 'aaa'
+  big.read("/" + "a" * 4000).tokens[0][:3]  # 'aaa'
   STANDARD.max_length  # 1024
   ```
 
@@ -364,9 +364,9 @@ given. No test of the library holds a clock.
 
   ```python
   document = "pointer=/a/b~"
-  STANDARD.read_json_pointer(document, 8, 12).tokens  # ('a', 'b')
-  STANDARD.try_read_json_pointer(document, 8)  # None
-  FRAGMENT.try_read_json_pointer(document, 8)  # None
+  STANDARD.read(document, 8, 12).tokens  # ('a', 'b')
+  STANDARD.try_read(document, 8)  # None
+  FRAGMENT.try_read(document, 8)  # None
   ```
 
 - **A `str` subclass is read as the `str` it is.** None of its own methods is run, and the value

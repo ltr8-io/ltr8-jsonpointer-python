@@ -14,17 +14,17 @@ from ltr8.jsonpointer import (
 from tests import FRAGMENT, LONE, LONE_LOW, STANDARD
 
 READS = [
-    STANDARD.read_json_pointer,
-    STANDARD.try_read_json_pointer,
+    STANDARD.read,
+    STANDARD.try_read,
     STANDARD.is_valid,
-    FRAGMENT.read_json_pointer,
-    FRAGMENT.try_read_json_pointer,
+    FRAGMENT.read,
+    FRAGMENT.try_read,
     FRAGMENT.is_valid,
-    JsonPointerFormat().read_json_pointer,
-    JsonPointerFormat().try_read_json_pointer,
+    JsonPointerFormat().read,
+    JsonPointerFormat().try_read,
     JsonPointerFormat().is_valid,
-    JsonPointerFormat(form="fragment").read_json_pointer,
-    JsonPointerFormat(form="fragment").try_read_json_pointer,
+    JsonPointerFormat(form="fragment").read,
+    JsonPointerFormat(form="fragment").try_read,
     JsonPointerFormat(form="fragment").is_valid,
 ]
 
@@ -63,9 +63,9 @@ def test_a_pointer_is_refused_for_the_reason_and_the_index_the_contract_gives(
     # An index counts code points: a character beyond U+FFFF before it is one. A lone surrogate,
     # which is the encoding's, is judged before the pointer's own start and escape, so ``x/~`` and a
     # surrogate is refused for the surrogate, though ``x`` is no start.
-    assert _refusal(STANDARD.read_json_pointer, text) == refusal
-    assert _refusal(JsonPointerFormat().read_json_pointer, text) == refusal
-    assert STANDARD.try_read_json_pointer(text) is None
+    assert _refusal(STANDARD.read, text) == refusal
+    assert _refusal(JsonPointerFormat().read, text) == refusal
+    assert STANDARD.try_read(text) is None
     assert STANDARD.is_valid(text) is False
 
 
@@ -119,9 +119,9 @@ def test_a_fragment_is_refused_for_the_reason_and_the_index_the_contract_gives(
 ) -> None:
     # The grammar first, then the encoding of the octets the fragment stands for, then the pointer.
     # The index is of the character that writes the octet, the ``%`` where it is encoded.
-    assert _refusal(FRAGMENT.read_json_pointer, text) == refusal
-    assert _refusal(JsonPointerFormat(form="fragment").read_json_pointer, text) == refusal
-    assert FRAGMENT.try_read_json_pointer(text) is None
+    assert _refusal(FRAGMENT.read, text) == refusal
+    assert _refusal(JsonPointerFormat(form="fragment").read, text) == refusal
+    assert FRAGMENT.try_read(text) is None
     assert FRAGMENT.is_valid(text) is False
 
 
@@ -146,11 +146,11 @@ def test_a_fragment_is_refused_for_the_reason_and_the_index_the_contract_gives(
     ],
 )
 def test_reads_the_tokens_of_a_pointer(text: str, tokens: tuple[str, ...]) -> None:
-    pointer = STANDARD.read_json_pointer(text)
+    pointer = STANDARD.read(text)
     assert pointer.tokens == tokens
     assert str(pointer) == text
-    assert STANDARD.try_read_json_pointer(text) == pointer
-    assert JsonPointerFormat().read_json_pointer(text) == pointer
+    assert STANDARD.try_read(text) == pointer
+    assert JsonPointerFormat().read(text) == pointer
 
 
 @pytest.mark.parametrize(
@@ -183,12 +183,12 @@ def test_reads_and_writes_a_fragment(
 ) -> None:
     if tokens is None:
         # ``%7e30`` is ``~30``: ``~3`` is no escape.
-        assert _refusal(FRAGMENT.read_json_pointer, text) == ("ESCAPE", 1)
+        assert _refusal(FRAGMENT.read, text) == ("ESCAPE", 1)
         return
-    pointer = FRAGMENT.read_json_pointer(text)
+    pointer = FRAGMENT.read(text)
     assert pointer.tokens == tokens
     assert pointer.fragment() == written
-    assert FRAGMENT.read_json_pointer(pointer.fragment()) == pointer
+    assert FRAGMENT.read(pointer.fragment()) == pointer
 
 
 def test_every_code_point_is_written_in_a_fragment_and_read_back() -> None:
@@ -199,8 +199,8 @@ def test_every_code_point_is_written_in_a_fragment_and_read_back() -> None:
             continue
         pointer = JsonPointer((chr(code_point),))
         fragment = pointer.fragment()
-        assert FRAGMENT.read_json_pointer(fragment) == pointer, hex(code_point)
-        assert STANDARD.read_json_pointer(str(pointer)) == pointer, hex(code_point)
+        assert FRAGMENT.read(fragment) == pointer, hex(code_point)
+        assert STANDARD.read(str(pointer)) == pointer, hex(code_point)
 
 
 @pytest.mark.parametrize("read", READS)
@@ -343,25 +343,25 @@ def test_a_str_subclass_is_read_as_the_str_it_is(kind: type[str]) -> None:
     # What only a subclass needs is behind ``type(text) is not str``: the methods that are its own
     # are not run, and the value holds a plain ``str``.
     for text, tokens in (("/a~1b/\U000000e9", ("a/b", "\U000000e9")), ("", ())):
-        pointer = STANDARD.read_json_pointer(kind(text))
+        pointer = STANDARD.read(kind(text))
         assert pointer.tokens == tokens
         assert type(str(pointer)) is str
         assert str(pointer) == text
-        assert STANDARD.read_json_pointer(kind("x" + text), 1) == pointer
-        assert JsonPointerFormat(max_length=1024).read_json_pointer(kind(text)) == pointer
+        assert STANDARD.read(kind("x" + text), 1) == pointer
+        assert JsonPointerFormat(max_length=1024).read(kind(text)) == pointer
     # A text near the limit is one whose size does not say whether it is over, so it is asked.
     near = "/" + "a" * 300
-    assert STANDARD.read_json_pointer(kind(near)).tokens == ("a" * 300,)
-    assert JsonPointerFormat(min_length=1000).try_read_json_pointer(kind(near)) is None
-    assert STANDARD.try_read_json_pointer(kind("/" + "\U000000e9" * 300)) is not None
-    pointer = FRAGMENT.read_json_pointer(kind("/a%2Fb/%C3%A9"))
+    assert STANDARD.read(kind(near)).tokens == ("a" * 300,)
+    assert JsonPointerFormat(min_length=1000).try_read(kind(near)) is None
+    assert STANDARD.try_read(kind("/" + "\U000000e9" * 300)) is not None
+    pointer = FRAGMENT.read(kind("/a%2Fb/%C3%A9"))
     assert pointer.tokens == ("a", "b", "\U000000e9")
     assert type(str(pointer)) is str
-    assert FRAGMENT.read_json_pointer(kind("/a")) == JsonPointer(["a"])
-    assert FRAGMENT.read_json_pointer(kind("/a b"), 0, 2) == JsonPointer(["a"])
+    assert FRAGMENT.read(kind("/a")) == JsonPointer(["a"])
+    assert FRAGMENT.read(kind("/a b"), 0, 2) == JsonPointer(["a"])
     assert STANDARD.is_valid(kind("/a"))
     assert not STANDARD.is_valid(kind("a"))
-    assert STANDARD.try_read_json_pointer(kind("/~")) is None
+    assert STANDARD.try_read(kind("/~")) is None
     assert JsonPointer(kind(t) for t in ("a", "~"))
     assert JsonPointer([kind("a/b"), kind("~")]).tokens == ("a/b", "~")
     assert str(JsonPointer([kind("a/b")])) == "/a~1b"
@@ -372,13 +372,13 @@ def test_a_str_subclass_is_read_as_the_str_it_is(kind: type[str]) -> None:
 @pytest.mark.parametrize("kind", [Lying, Wrong])
 def test_the_refusal_of_a_str_subclass_shows_nothing_of_its_own(kind: type[str]) -> None:
     for read, text, refusal in (
-        (STANDARD.read_json_pointer, "/\U000000e9~x", ("ESCAPE", 2)),
-        (STANDARD.read_json_pointer, "a", ("START", 0)),
-        (STANDARD.read_json_pointer, f"/{LONE}", ("ENCODING", 1)),
-        (FRAGMENT.read_json_pointer, "/a b", ("CHARACTER", 2)),
-        (FRAGMENT.read_json_pointer, "/%", ("PERCENT", 1)),
-        (FRAGMENT.read_json_pointer, "/%80", ("ENCODING", 1)),
-        (FRAGMENT.read_json_pointer, "/%7E", ("ESCAPE", 1)),
+        (STANDARD.read, "/\U000000e9~x", ("ESCAPE", 2)),
+        (STANDARD.read, "a", ("START", 0)),
+        (STANDARD.read, f"/{LONE}", ("ENCODING", 1)),
+        (FRAGMENT.read, "/a b", ("CHARACTER", 2)),
+        (FRAGMENT.read, "/%", ("PERCENT", 1)),
+        (FRAGMENT.read, "/%80", ("ENCODING", 1)),
+        (FRAGMENT.read, "/%7E", ("ESCAPE", 1)),
     ):
         with pytest.raises(JsonPointerSyntaxError) as caught:
             read(kind(text))
@@ -388,11 +388,11 @@ def test_the_refusal_of_a_str_subclass_shows_nothing_of_its_own(kind: type[str])
 
 def test_the_value_holds_a_plain_str_and_the_text_itself_where_it_is_one() -> None:
     text = "/a/b" * 100
-    assert str(STANDARD.read_json_pointer(text)) is text
-    assert str(STANDARD.read_json_pointer(Wrong(text))) is not text
-    assert type(str(STANDARD.read_json_pointer(Wrong(text)))) is str
-    assert str(STANDARD.read_json_pointer(Wrong(text))) == text
-    part = STANDARD.read_json_pointer("x" + text, 1)
+    assert str(STANDARD.read(text)) is text
+    assert str(STANDARD.read(Wrong(text))) is not text
+    assert type(str(STANDARD.read(Wrong(text)))) is str
+    assert str(STANDARD.read(Wrong(text))) == text
+    part = STANDARD.read("x" + text, 1)
     assert str(part) == text
     assert type(str(part)) is str
 
@@ -400,17 +400,17 @@ def test_the_value_holds_a_plain_str_and_the_text_itself_where_it_is_one() -> No
 def test_the_layers_are_judged_in_the_order_of_the_contract() -> None:
     # A fragment's characters, then the octets' UTF-8, then the pointer: the lowest layer that
     # refuses, and in it the first fault in the text.
-    assert _refusal(FRAGMENT.read_json_pointer, "a%80 ") == ("CHARACTER", 4)
-    assert _refusal(FRAGMENT.read_json_pointer, "a%80%") == ("PERCENT", 4)
-    assert _refusal(FRAGMENT.read_json_pointer, "a%80") == ("ENCODING", 1)
-    assert _refusal(FRAGMENT.read_json_pointer, "a/~") == ("START", 0)
-    assert _refusal(FRAGMENT.read_json_pointer, "/~%80") == ("ENCODING", 2)
+    assert _refusal(FRAGMENT.read, "a%80 ") == ("CHARACTER", 4)
+    assert _refusal(FRAGMENT.read, "a%80%") == ("PERCENT", 4)
+    assert _refusal(FRAGMENT.read, "a%80") == ("ENCODING", 1)
+    assert _refusal(FRAGMENT.read, "a/~") == ("START", 0)
+    assert _refusal(FRAGMENT.read, "/~%80") == ("ENCODING", 2)
     # In a pointer, the lone surrogate is the encoding's and is looked for first.
-    assert _refusal(STANDARD.read_json_pointer, f"a~{LONE}") == ("ENCODING", 2)
-    assert _refusal(STANDARD.read_json_pointer, "a~") == ("START", 0)
+    assert _refusal(STANDARD.read, f"a~{LONE}") == ("ENCODING", 2)
+    assert _refusal(STANDARD.read, "a~") == ("START", 0)
     # The empty text is a pointer, and START is at the first character.
-    assert STANDARD.read_json_pointer("") == JsonPointer()
-    assert FRAGMENT.read_json_pointer("") == JsonPointer()
+    assert STANDARD.read("") == JsonPointer()
+    assert FRAGMENT.read("") == JsonPointer()
 
 
 def test_a_fault_last_in_a_long_fragment_is_found_where_it_stands() -> None:
@@ -428,10 +428,10 @@ def test_a_fault_last_in_a_long_fragment_is_found_where_it_stands() -> None:
             assert len(text) == 65536
             at = 1 + 3 * escapes + plain
             with pytest.raises(JsonPointerSyntaxError) as caught:
-                parser.read_json_pointer(text)
+                parser.read(text)
             assert (caught.value.reason, caught.value.index) == (reason, at), (escapes, fault)
     # Escapes after the plain characters, and the fault in the middle of a long run of both.
     text = "/" + "a" * 30_000 + "%41" * 5000 + "%FF" + "a" * 100
     with pytest.raises(JsonPointerSyntaxError) as caught:
-        parser.read_json_pointer(text)
+        parser.read(text)
     assert caught.value.index == 1 + 30_000 + 15_000

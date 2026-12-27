@@ -282,9 +282,7 @@ class JsonPointerFormat:
 
     # The reads.
 
-    def read_json_pointer(
-        self, text: str | Octets, /, pos: int = 0, endpos: int = _END
-    ) -> JsonPointer:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> JsonPointer:
         """
         The pointer that the text, or the range of it, is in the format's form.
 
@@ -298,16 +296,16 @@ class JsonPointerFormat:
             raise self._refused(text, start, end, found)
         return JsonPointer._of(found)
 
-    def try_read_json_pointer(
+    def try_read(
         self, text: str | Octets, /, pos: int = 0, endpos: int = _END
     ) -> JsonPointer | None:
-        """As ``read_json_pointer``, with None in place of a refusal. A wrong type raises."""
+        """As ``read``, with None in place of a refusal. A wrong type raises."""
         found = self._judge(text, pos, endpos)[0]
         return None if not isinstance(found, str) else JsonPointer._of(found)
 
     def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
         """
-        The text, or the range of it, as it was given, judged as ``read_json_pointer`` judges it:
+        The text, or the range of it, as it was given, judged as ``read`` judges it:
         a plain ``str``, the text itself where it is one and is all of it, and of octets what they
         decode to.
 
@@ -370,7 +368,7 @@ class JsonPointerFormat:
 
     # The writes.
 
-    def write_json_pointer(self, pointer: JsonPointer, /) -> str:
+    def write(self, pointer: JsonPointer, /) -> str:
         """
         The text of the pointer in the format's form, which a read of this format reads back to an
         equal pointer.
@@ -388,14 +386,14 @@ class JsonPointerFormat:
             )
         return written
 
-    def is_writable_json_pointer(self, pointer: JsonPointer, /) -> bool:
-        """Whether ``write_json_pointer`` writes the pointer, and does not refuse it."""
+    def is_writable(self, pointer: JsonPointer, /) -> bool:
+        """Whether ``write`` writes the pointer, and does not refuse it."""
         written = self._written(pointer)
         return length_fault(str.__len__(written), self._least, self._most) is None
 
     def write_value(self, tokens: Iterable[str], /) -> str:
         """
-        The text of the pointer of the tokens, in order, as ``write_json_pointer`` writes a
+        The text of the pointer of the tokens, in order, as ``write`` writes a
         pointer's: the tokens that ``read_value`` hands its fold, decoded, so that a caller's own
         type is written as it is read. The tokens are read once.
 

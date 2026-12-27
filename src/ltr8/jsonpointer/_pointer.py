@@ -41,7 +41,7 @@ class JsonPointer:
 
     It holds the pointer's text, which is the one text of its tokens: they are decoded when asked
     for. A ``str`` is an iterable of ``str``, so ``JsonPointer("abc")`` is a ``TypeError``: read a
-    text with ``JsonPointerFormat.STANDARD.read_json_pointer``.
+    text with ``JsonPointerFormat.STANDARD.read``.
 
     The pointer evaluates nothing against a document. Making one from tokens, ``str(pointer)``,
     ``fragment()`` and asking its parts are not limited in length. A format's read and write are.
@@ -63,7 +63,7 @@ class JsonPointer:
         if isinstance(tokens, str | bytes | bytearray | memoryview):
             raise TypeError(
                 f"tokens must be an iterable of str, and a {type(tokens).__name__} is not read as "
-                "one: JsonPointerFormat.STANDARD.read_json_pointer reads a text"
+                "one: JsonPointerFormat.STANDARD.read reads a text"
             )
         return cls._of(_write(tokens))
 

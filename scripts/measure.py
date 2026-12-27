@@ -117,44 +117,44 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
     wide_octets = bytearray(wide_pointer.encode())
     fragment_octets = big_fragment.encode()
     escaped_octets = memoryview(escaped.encode())
-    written = WIDE_POINTER.read_json_pointer(big_pointer)
+    written = WIDE_POINTER.read(big_pointer)
     written_tokens = list(written.tokens)
-    written_wide = WIDE_POINTER.read_json_pointer(wide_tildes)
+    written_wide = WIDE_POINTER.read(wide_tildes)
     part_octets = part.encode()
     return [
         (
             "octets: pointer of 8,192 code points",
-            lambda: WIDE_POINTER.read_json_pointer(big_octets),
+            lambda: WIDE_POINTER.read(big_octets),
             read,
             20000,
         ),
         (
             "octets: pointer of 8,192 code points, in characters of four",
-            lambda: WIDE_POINTER.read_json_pointer(wide_octets),
+            lambda: WIDE_POINTER.read(wide_octets),
             read,
             5000,
         ),
         (
             "octets: fragment of 65,536 code points",
-            lambda: WIDE_FRAGMENT.read_json_pointer(fragment_octets),
+            lambda: WIDE_FRAGMENT.read(fragment_octets),
             read,
             5000,
         ),
         (
             "octets: fragment of 65,536 code points, `%C3%A9` repeated",
-            lambda: WIDE_FRAGMENT.read_json_pointer(escaped_octets),
+            lambda: WIDE_FRAGMENT.read(escaped_octets),
             read,
             500,
         ),
         (
             "octets: a part of a document of two million octets",
-            lambda: STANDARD.read_json_pointer(part_octets, 1_000_000, 1_000_003),
+            lambda: STANDARD.read(part_octets, 1_000_000, 1_000_003),
             read,
             100000,
         ),
         (
             "write: pointer of 8,192 code points",
-            lambda: WIDE_POINTER.write_json_pointer(written),
+            lambda: WIDE_POINTER.write(written),
             ("read", None),
             20000,
         ),
@@ -166,139 +166,139 @@ def _rows() -> list[tuple[str, Callable[[], Any], tuple[str, Any], int]]:
         ),
         (
             "write: fragment of `\u00e9~0` repeated, 8,192 code points of pointer",
-            lambda: WIDE_FRAGMENT.write_json_pointer(written_wide),
+            lambda: WIDE_FRAGMENT.write(written_wide),
             ("read", None),
             2000,
         ),
         (
             "pointer of 1,024 code points",
-            lambda: STANDARD.read_json_pointer(ascii_pointer),
+            lambda: STANDARD.read(ascii_pointer),
             read,
             20000,
         ),
         (
             "pointer of 8,192 code points",
-            lambda: WIDE_POINTER.read_json_pointer(big_pointer),
+            lambda: WIDE_POINTER.read(big_pointer),
             read,
             20000,
         ),
         (
             "pointer of 8,192 code points, in characters of four",
-            lambda: WIDE_POINTER.read_json_pointer(wide_pointer),
+            lambda: WIDE_POINTER.read(wide_pointer),
             read,
             20000,
         ),
         (
             "fragment of 8,192 code points",
-            lambda: FRAGMENT.read_json_pointer(fragment),
+            lambda: FRAGMENT.read(fragment),
             read,
             20000,
         ),
         (
             "fragment of 65,536 code points",
-            lambda: WIDE_FRAGMENT.read_json_pointer(big_fragment),
+            lambda: WIDE_FRAGMENT.read(big_fragment),
             read,
             5000,
         ),
         (
             "fragment of 65,536 code points, `%C3%A9` repeated",
-            lambda: WIDE_FRAGMENT.read_json_pointer(escaped),
+            lambda: WIDE_FRAGMENT.read(escaped),
             read,
             500,
         ),
         (
             "pointer of 8,192 code points, `~0` repeated",
-            lambda: WIDE_POINTER.read_json_pointer(tildes),
+            lambda: WIDE_POINTER.read(tildes),
             read,
             20000,
         ),
         (
             "pointer of 8,192 code points, `\u00e9~0` repeated",
-            lambda: WIDE_POINTER.read_json_pointer(wide_tildes),
+            lambda: WIDE_POINTER.read(wide_tildes),
             read,
             20000,
         ),
         (
             "fragment of 65,536 code points, `=` repeated, `%41` last",
-            lambda: WIDE_FRAGMENT.read_json_pointer(equals),
+            lambda: WIDE_FRAGMENT.read(equals),
             read,
             500,
         ),
         (
             "fragment of 65,536 code points, `a%41` repeated",
-            lambda: WIDE_FRAGMENT.read_json_pointer(interleaved_read),
+            lambda: WIDE_FRAGMENT.read(interleaved_read),
             read,
             500,
         ),
         (
             "a part of a document of two million characters",
-            lambda: STANDARD.read_json_pointer(part, 1_000_000, 1_000_003),
+            lambda: STANDARD.read(part, 1_000_000, 1_000_003),
             read,
             100000,
         ),
         (
             "refused: 8,192 code points, the `~` last",
-            lambda: WIDE_POINTER.read_json_pointer(tilde_last),
+            lambda: WIDE_POINTER.read(tilde_last),
             ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
             "refused: 8,192 code points, `~0` repeated, the `~` last",
-            lambda: WIDE_POINTER.read_json_pointer(tildes_last),
+            lambda: WIDE_POINTER.read(tildes_last),
             ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
             "refused: 8,192 code points, `\u00e9~0` repeated, the `~` last",
-            lambda: WIDE_POINTER.read_json_pointer(wide_tildes_last),
+            lambda: WIDE_POINTER.read(wide_tildes_last),
             ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
             "refused: fragment of 65,536 code points, `a%41` repeated, a `#` last",
-            lambda: WIDE_FRAGMENT.read_json_pointer(interleaved),
+            lambda: WIDE_FRAGMENT.read(interleaved),
             ("refused", ("CHARACTER", 65535)),
             500,
         ),
         (
             "refused: fragment of 65,536 code points, `a%41` repeated, a `%` last",
-            lambda: WIDE_FRAGMENT.read_json_pointer(interleaved_percent),
+            lambda: WIDE_FRAGMENT.read(interleaved_percent),
             ("refused", ("PERCENT", 65535)),
             500,
         ),
         (
             "refused: 8,192 code points, a lone surrogate last",
-            lambda: WIDE_POINTER.read_json_pointer(surrogate_last),
+            lambda: WIDE_POINTER.read(surrogate_last),
             ("refused", ("ENCODING", 8189)),
             20000,
         ),
         (
             "refused: 8,192 code points, in characters of four, the `~` last",
-            lambda: WIDE_POINTER.read_json_pointer(wide_tilde),
+            lambda: WIDE_POINTER.read(wide_tilde),
             ("refused", ("ESCAPE", 8191)),
             20000,
         ),
         (
             "refused: fragment of 65,536 code points, a character last",
-            lambda: WIDE_FRAGMENT.read_json_pointer(character_last),
+            lambda: WIDE_FRAGMENT.read(character_last),
             ("refused", ("CHARACTER", 65535)),
             5000,
         ),
         (
             "refused: fragment of 65,536 code points, a `%` last",
-            lambda: WIDE_FRAGMENT.read_json_pointer(percent_last),
+            lambda: WIDE_FRAGMENT.read(percent_last),
             ("refused", ("PERCENT", 65535)),
             5000,
         ),
         (
             "refused: fragment of 65,536 code points, `%C3%A9` repeated, a fault of UTF-8 last",
-            lambda: WIDE_FRAGMENT.read_json_pointer(octet_last),
+            lambda: WIDE_FRAGMENT.read(octet_last),
             ("refused", ("ENCODING", 65530)),
             500,
         ),
         (
             "refused: fragment of 65,536 code points, `%C3%A9` repeated, the `~` last",
-            lambda: WIDE_FRAGMENT.read_json_pointer(escape_last),
+            lambda: WIDE_FRAGMENT.read(escape_last),
             ("refused", ("ESCAPE", 65533)),
             500,
         ),
@@ -318,11 +318,11 @@ def main() -> None:
         ("refused for its length: 50,000,000 characters of two octets", "\U000000e9" * 50_000_000),
     ):
         seconds = _time(
-            lambda text=text: WIDE_POINTER.read_json_pointer(text),
+            lambda text=text: WIDE_POINTER.read(text),
             ("constrained", "MAX_LENGTH"),
             100000,
         )
-        peak = _peak(lambda text=text: WIDE_POINTER.read_json_pointer(text))
+        peak = _peak(lambda text=text: WIDE_POINTER.read(text))
         print(f"{name:<82} {seconds * 1e6:>7.2f} us {peak:>9} B")
     # An array index of a million digits.
     digits = "9" * 1_000_000
@@ -333,7 +333,7 @@ def main() -> None:
 
 def _held() -> int:
     text = "/" + "a" * 1000
-    return sys.getsizeof(STANDARD.read_json_pointer(text))
+    return sys.getsizeof(STANDARD.read(text))
 
 
 if __name__ == "__main__":

@@ -86,7 +86,7 @@ def _none() -> list[str]:
 
 def _reads(fmt: JsonPointerFormat) -> list[Callable[..., object]]:
     return [
-        fmt.read_json_pointer,
+        fmt.read,
         fmt.read_str,
         lambda text, *rest: fmt.read_value(text, _append, _none(), *rest),
     ]
@@ -117,7 +117,7 @@ def test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why(for
 
 def test_a_read_refusal_of_a_minimum_is_handed_the_count_and_the_bound() -> None:
     fmt = JsonPointerFormat(min_length=4, read_refusal=Reader())
-    assert _caught(lambda: fmt.read_json_pointer("/\U0001f600")) == (
+    assert _caught(lambda: fmt.read("/\U0001f600")) == (
         "length",
         "/\U0001f600",
         0,
@@ -136,7 +136,7 @@ def test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception() -> N
         fmt = JsonPointerFormat(form=form, read_refusal=reader, write_refusal=writer)
         for text in texts:
             with _no_exception_raised():
-                assert fmt.try_read_json_pointer(text) is None
+                assert fmt.try_read(text) is None
                 assert fmt.try_read_str(text) is None
                 assert fmt.try_read_value(text, lambda v, t: v, ()) is None
                 assert fmt.is_valid(text) is False
@@ -145,7 +145,7 @@ def test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception() -> N
             with _no_exception_raised():
                 assert fmt.is_writable_value([LONE]) is False
                 assert fmt.is_writable_value(["a" * 9000]) is False
-                assert fmt.is_writable_json_pointer(JsonPointer(["a" * 9000])) is False
+                assert fmt.is_writable(JsonPointer(["a" * 9000])) is False
     assert (reader.calls, writer.calls) == (0, 0)
 
 
@@ -172,7 +172,7 @@ def _no_exception_raised() -> Iterator[None]:
 
 
 def test_a_wrong_type_still_raises_from_a_quiet_read() -> None:
-    for read in (STANDARD.try_read_json_pointer, STANDARD.try_read_str, STANDARD.is_valid):
+    for read in (STANDARD.try_read, STANDARD.try_read_str, STANDARD.is_valid):
         with pytest.raises(TypeError):
             read(["/a"])  # type: ignore[arg-type]
         with pytest.raises(TypeError):
@@ -185,7 +185,7 @@ def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
     assert _caught(lambda: fmt.write_str("/a~2")) == ("syntax", "/a~2", fmt, "ESCAPE", 2)
     text = "/aaaa"
     assert _caught(lambda: fmt.write_str(text)) == ("length", fmt, "MAX_LENGTH", 5, 4)
-    assert _caught(lambda: fmt.write_json_pointer(JsonPointer(["aaaa"]))) == (
+    assert _caught(lambda: fmt.write(JsonPointer(["aaaa"]))) == (
         "length",
         fmt,
         "MAX_LENGTH",
@@ -216,9 +216,9 @@ def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
 def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
     secret = "/SECRET~2\U0001f600"
     for call in (
-        lambda: STANDARD.read_json_pointer(secret),
-        lambda: STANDARD.read_json_pointer(secret.encode()),
-        lambda: JsonPointerFormat(max_length=3).read_json_pointer(secret),
+        lambda: STANDARD.read(secret),
+        lambda: STANDARD.read(secret.encode()),
+        lambda: JsonPointerFormat(max_length=3).read(secret),
         lambda: STANDARD.write_str(secret),
         lambda: JsonPointerFormat(max_length=3).write_value(["SECRET"]),
         lambda: STANDARD.write_value(["SECRET", LONE]),
@@ -280,13 +280,13 @@ def test_a_refused_write_answers_nothing_and_a_written_text_reads_back() -> None
         assert writable
         checked += 1
         # What a format writes, it reads back to an equal value, through every read.
-        pointer = fmt.read_json_pointer(written)
+        pointer = fmt.read(written)
         assert pointer.tokens == tuple(tokens)
-        assert fmt.write_json_pointer(pointer) == written
-        assert fmt.is_writable_json_pointer(pointer)
+        assert fmt.write(pointer) == written
+        assert fmt.is_writable(pointer)
         assert fmt.read_str(written) == fmt.write_str(written) == written
         assert fmt.read_value(written, _append, _none()) == tokens
-        assert fmt.read_json_pointer(written.encode()) == pointer
+        assert fmt.read(written.encode()) == pointer
     assert checked > 5_000
 
 
@@ -299,14 +299,14 @@ def test_what_a_format_reads_it_writes_but_where_a_bound_judges_the_spelling() -
         form = random_.choice(["text", "fragment"])
         least = random_.choice([None, 0, 3, 6, 10])
         fmt = JsonPointerFormat(form=form, min_length=least, max_length=30)  # type: ignore[arg-type]
-        pointer = fmt.try_read_json_pointer(text)
+        pointer = fmt.try_read(text)
         if pointer is None:
             assert not fmt.is_writable_str(text)
             continue
         # The text as read is written as given, under every option.
         assert fmt.write_str(text) == text
-        if fmt.is_writable_json_pointer(pointer):
-            assert fmt.read_json_pointer(fmt.write_json_pointer(pointer)) == pointer
+        if fmt.is_writable(pointer):
+            assert fmt.read(fmt.write(pointer)) == pointer
             continue
         # The one exception: a fragment's fewest escapes, shorter than the minimum the text read
         # was within.
@@ -314,7 +314,7 @@ def test_what_a_format_reads_it_writes_but_where_a_bound_judges_the_spelling() -
         assert form == "fragment"
         shortest = pointer.fragment()
         assert len(shortest) < (least or 0) <= len(text)
-        assert JsonPointerFormat(form="fragment").write_json_pointer(pointer) == shortest
+        assert JsonPointerFormat(form="fragment").write(pointer) == shortest
     assert exceptions > 100
 
 
@@ -322,7 +322,7 @@ def test_the_text_form_has_one_text_so_no_bound_parts_a_read_and_its_write() -> 
     for text in ("/a", "/~0~1", "", "/\U0001f600/", "/" + "a" * 9):
         for least in range(len(text) + 1):
             fmt = JsonPointerFormat(min_length=least, max_length=len(text))
-            assert fmt.write_json_pointer(fmt.read_json_pointer(text)) == text
+            assert fmt.write(fmt.read(text)) == text
 
 
 def test_a_fold_is_called_once_a_token_after_the_text_is_judged_and_never_answers_none() -> None:
@@ -357,32 +357,32 @@ def test_a_fold_is_called_once_a_token_after_the_text_is_judged_and_never_answer
 
 def test_octets_are_read_in_place_and_a_bytearray_is_let_go() -> None:
     buffer = bytearray(b"xx/a/%C3%A9yy")
-    assert FRAGMENT.read_json_pointer(buffer, 2, 11).tokens == ("a", "\U000000e9")
+    assert FRAGMENT.read(buffer, 2, 11).tokens == ("a", "\U000000e9")
     assert FRAGMENT.read_str(memoryview(buffer), 2, 11) == "/a/%C3%A9"
-    assert STANDARD.read_json_pointer(b"/caf\xc3\xa9").tokens == ("caf\U000000e9",)
+    assert STANDARD.read(b"/caf\xc3\xa9").tokens == ("caf\U000000e9",)
     assert STANDARD.read_str(b"/caf\xc3\xa9") == "/caf\U000000e9"
     # No view of it is held after a read, a refused one among them.
     with pytest.raises(JsonPointerSyntaxError):
-        STANDARD.read_json_pointer(buffer)
+        STANDARD.read(buffer)
     buffer.extend(b"more")
     del buffer[:]
     # Nor after a read that raises from within, while its error and the error's frames are held.
     buffer.extend(b"/a/b")
     with pytest.raises(TypeError) as caught_type:
-        STANDARD.read_json_pointer(buffer, 1.5)  # type: ignore[arg-type]
+        STANDARD.read(buffer, 1.5)  # type: ignore[arg-type]
     held = caught_type.value
     buffer.extend(b"more")
     del buffer[:]
     assert held.__traceback__ is not None
     # An octet beyond ASCII is a character a fragment does not admit; in a pointer it is UTF-8.
     with pytest.raises(JsonPointerSyntaxError) as caught:
-        FRAGMENT.read_json_pointer("/\U000000e9".encode())
+        FRAGMENT.read("/\U000000e9".encode())
     assert (caught.value.reason, caught.value.index) == ("CHARACTER", 1)
     with pytest.raises(JsonPointerSyntaxError) as caught:
-        STANDARD.read_json_pointer(b"/a\xed\xa0\x80")
+        STANDARD.read(b"/a\xed\xa0\x80")
     assert (caught.value.reason, caught.value.index) == ("ENCODING", 2)
     with pytest.raises(JsonPointerSyntaxError) as caught:
-        STANDARD.read_json_pointer("/\U0001f600~".encode())
+        STANDARD.read("/\U0001f600~".encode())
     assert (caught.value.reason, caught.value.index) == ("ESCAPE", 5)
 
 
@@ -394,8 +394,8 @@ def test_a_format_is_shared_between_threads() -> None:
     def work() -> None:
         try:
             for text in texts * 20:
-                assert fmt.read_json_pointer(text).tokens[1] == "\U000000e9"
-                assert fmt.write_json_pointer(fmt.read_json_pointer(text)) == text
+                assert fmt.read(text).tokens[1] == "\U000000e9"
+                assert fmt.write(fmt.read(text)) == text
         except BaseException as error:
             errors.append(error)
 

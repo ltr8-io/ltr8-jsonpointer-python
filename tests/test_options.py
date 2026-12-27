@@ -217,26 +217,26 @@ def test_a_format_is_immutable(form: str) -> None:
 
 def test_the_options_are_judged_before_any_character_and_the_least_first() -> None:
     # ``/~`` is refused for its escape, and is of two code points.
-    assert STANDARD.try_read_json_pointer("/~") is None
+    assert STANDARD.try_read("/~") is None
     made = JsonPointerFormat(max_length=1)
     with pytest.raises(ValueError, match=r"max_length 1$"):
-        made.read_json_pointer("/~")
+        made.read("/~")
     made = JsonPointerFormat(min_length=3)
     with pytest.raises(ValueError, match=r"min_length 3$"):
-        made.read_json_pointer("/~")
+        made.read("/~")
     # Both are broken by no one text: the least is judged first where a text could break both.
-    assert JsonPointerFormat(min_length=0, max_length=0).read_json_pointer("") == JsonPointer()
+    assert JsonPointerFormat(min_length=0, max_length=0).read("") == JsonPointer()
     for form in FORMS:
         made = _make(form, max_length=5)
         for text, constraint in (("/aaaaaa", "MAX_LENGTH"), ("/~~~~~~", "MAX_LENGTH")):
             with pytest.raises(JsonPointerConstraintError) as caught:
-                made.read_json_pointer(text)
+                made.read(text)
             assert caught.value.constraint == constraint
 
 
 def _verdict(made: JsonPointerFormat, text: str | bytes) -> str:
     try:
-        made.read_json_pointer(text)
+        made.read(text)
     except JsonPointerSyntaxError as error:
         return error.reason
     except JsonPointerConstraintError as error:

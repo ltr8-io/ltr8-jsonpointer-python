@@ -29,20 +29,20 @@ def _answer(read: Any, *arguments: Any) -> tuple[object, ...]:
 
 def test_reads_a_part_by_place_or_by_name() -> None:
     document = "id=/a~1b~"
-    assert STANDARD.read_json_pointer(document, 3, 8).tokens == ("a/b",)
-    assert STANDARD.read_json_pointer(document, pos=3, endpos=8).tokens == ("a/b",)
-    assert STANDARD.read_json_pointer("= /a", 2).tokens == ("a",)
-    assert STANDARD.read_json_pointer("/a~", endpos=2).tokens == ("a",)
-    assert JsonPointerFormat().read_json_pointer(document, 3, 8).tokens == ("a/b",)
+    assert STANDARD.read(document, 3, 8).tokens == ("a/b",)
+    assert STANDARD.read(document, pos=3, endpos=8).tokens == ("a/b",)
+    assert STANDARD.read("= /a", 2).tokens == ("a",)
+    assert STANDARD.read("/a~", endpos=2).tokens == ("a",)
+    assert JsonPointerFormat().read(document, 3, 8).tokens == ("a/b",)
     assert STANDARD.is_valid(document, 3, 8)
     assert not STANDARD.is_valid(document, 3)
     assert not STANDARD.is_valid(document)
-    assert STANDARD.try_read_json_pointer(document, 3) is None
-    assert JsonPointerFormat().try_read_json_pointer(document, 3) is None
-    assert FRAGMENT.read_json_pointer("x=/a%2Fb#", 2, 8).tokens == ("a", "b")
+    assert STANDARD.try_read(document, 3) is None
+    assert JsonPointerFormat().try_read(document, 3) is None
+    assert FRAGMENT.read("x=/a%2Fb#", 2, 8).tokens == ("a", "b")
     assert FRAGMENT.is_valid("x=/a%2Fb#", 2, 8)
     assert not FRAGMENT.is_valid("x=/a%2Fb#", 2)
-    assert JsonPointerFormat(form="fragment").try_read_json_pointer("x=/a%2Fb#", 2) is None
+    assert JsonPointerFormat(form="fragment").try_read("x=/a%2Fb#", 2) is None
 
 
 def test_an_index_is_held_to_the_text_as_re_holds_it() -> None:
@@ -68,12 +68,12 @@ def test_an_index_is_held_to_the_text_as_re_holds_it() -> None:
     ]
     pattern = re.compile("/ab")
     for (pos, endpos), expected in table:
-        assert _answer(STANDARD.read_json_pointer, text, pos, endpos) == expected, (pos, endpos)
+        assert _answer(STANDARD.read, text, pos, endpos) == expected, (pos, endpos)
         assert (pattern.match(text, pos, endpos) is not None) is (expected == read)
-    assert _answer(STANDARD.read_json_pointer, text, 10**30, -(10**30)) == empty
-    assert _answer(STANDARD.read_json_pointer, text, -(10**30), 10**30) == read
-    assert _answer(STANDARD.read_json_pointer, text, 2) == ("syntax", "START", 2)
-    assert _answer(FRAGMENT.read_json_pointer, "/a b", 1, 3) == ("syntax", "CHARACTER", 2)
+    assert _answer(STANDARD.read, text, 10**30, -(10**30)) == empty
+    assert _answer(STANDARD.read, text, -(10**30), 10**30) == read
+    assert _answer(STANDARD.read, text, 2) == ("syntax", "START", 2)
+    assert _answer(FRAGMENT.read, "/a b", 1, 3) == ("syntax", "CHARACTER", 2)
 
 
 PARTS: list[tuple[str, tuple[Any, ...]]] = [
@@ -87,9 +87,7 @@ PARTS: list[tuple[str, tuple[Any, ...]]] = [
 ]
 
 
-@pytest.mark.parametrize(
-    "read", [STANDARD.read_json_pointer, JsonPointerFormat().read_json_pointer]
-)
+@pytest.mark.parametrize("read", [STANDARD.read, JsonPointerFormat().read])
 def test_what_stands_around_a_part_changes_no_answer_of_a_pointer(read: Any) -> None:
     for part, expected in PARTS:
         assert _answer(read, part) == expected, part
@@ -108,10 +106,8 @@ def test_what_stands_around_a_part_changes_no_answer_of_a_fragment() -> None:
         for before in AROUND:
             for after in AROUND:
                 start = len(before)
-                got = _answer(
-                    FRAGMENT.read_json_pointer, before + part + after, start, start + len(part)
-                )
-                alone = _answer(FRAGMENT.read_json_pointer, part)
+                got = _answer(FRAGMENT.read, before + part + after, start, start + len(part))
+                alone = _answer(FRAGMENT.read, part)
                 assert got[:2] == alone[:2]
                 if got[0] == "syntax":
                     assert got[2] == alone[2] + start  # type: ignore[operator]
@@ -119,25 +115,25 @@ def test_what_stands_around_a_part_changes_no_answer_of_a_fragment() -> None:
 
 def test_the_length_of_a_part_is_its_own() -> None:
     document = "\U0001f600" * 50 + "/ab" + "\U0001f600" * 50
-    assert JsonPointerFormat(max_length=3).read_json_pointer(document, 50, 53).tokens == ("ab",)
-    assert _answer(JsonPointerFormat(max_length=2).read_json_pointer, document, 50, 53) == (
+    assert JsonPointerFormat(max_length=3).read(document, 50, 53).tokens == ("ab",)
+    assert _answer(JsonPointerFormat(max_length=2).read, document, 50, 53) == (
         "constraint",
         "MAX_LENGTH",
     )
-    assert _answer(JsonPointerFormat(min_length=4).read_json_pointer, document, 50, 53) == (
+    assert _answer(JsonPointerFormat(min_length=4).read, document, 50, 53) == (
         "constraint",
         "MIN_LENGTH",
     )
     # A document of more octets than the limit is read in a part of fewer.
     big = "x" * 5000 + "/a" + "x" * 5000
-    assert STANDARD.read_json_pointer(big, 5000, 5002).tokens == ("a",)
+    assert STANDARD.read(big, 5000, 5002).tokens == ("a",)
 
 
 def test_copies_nothing_of_the_rest() -> None:
     document = "\U0001f600" * 3_000_000 + "/ab" + "\U0001f600" * 3_000_000
     ascii_document = "x" * 20_000_000 + "/ab" + "x" * 20_000_000
     for text, start in ((document, 3_000_000), (ascii_document, 20_000_000)):
-        for read in (STANDARD.read_json_pointer, JsonPointerFormat().read_json_pointer):
+        for read in (STANDARD.read, JsonPointerFormat().read):
             tracemalloc.start()
             try:
                 assert read(text, start, start + 3).tokens == ("ab",)
@@ -149,7 +145,7 @@ def test_copies_nothing_of_the_rest() -> None:
     fragment = "x" * 20_000_000 + "/a%2Fb" + "x" * 20_000_000
     tracemalloc.start()
     try:
-        assert FRAGMENT.read_json_pointer(fragment, 20_000_000, 20_000_006).tokens == ("a", "b")
+        assert FRAGMENT.read(fragment, 20_000_000, 20_000_006).tokens == ("a", "b")
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -159,7 +155,7 @@ def test_copies_nothing_of_the_rest() -> None:
         start = 0 if text.startswith("/") else 20_000_000
         tracemalloc.start()
         try:
-            assert STANDARD.read_json_pointer(text, start, start + 3).tokens == ("ab",)
+            assert STANDARD.read(text, start, start + 3).tokens == ("ab",)
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()

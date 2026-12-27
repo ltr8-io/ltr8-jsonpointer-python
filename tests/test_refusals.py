@@ -35,7 +35,7 @@ def _refusal(read: Any, text: str, *arguments: int) -> JsonPointerParserError:
 
 def test_the_message_of_a_character_quotes_nothing_of_it() -> None:
     for character in SECRET + ' #[]^|{}<>`"\\':
-        error = _refusal(FRAGMENT.read_json_pointer, BEFORE + "/a" + character + "b", START)
+        error = _refusal(FRAGMENT.read, BEFORE + "/a" + character + "b", START)
         assert isinstance(error, JsonPointerSyntaxError)
         assert (error.reason, error.index) == ("CHARACTER", START + 2)
         assert str(error) == f"the character at index {START + 2} is not one that a fragment admits"
@@ -44,49 +44,49 @@ def test_the_message_of_a_character_quotes_nothing_of_it() -> None:
 def test_the_messages_of_each_kind_of_refusal_are_these() -> None:
     cases = [
         (
-            FRAGMENT.read_json_pointer,
+            FRAGMENT.read,
             "/a" + "\U000000e9",
             ("CHARACTER", START + 2),
             f"the character at index {START + 2} is not one that a fragment admits",
         ),
         (
-            FRAGMENT.read_json_pointer,
+            FRAGMENT.read,
             "/a%4",
             ("PERCENT", START + 2),
             f"the '%' at index {START + 2} is not followed by two hexadecimal digits",
         ),
         (
-            FRAGMENT.read_json_pointer,
+            FRAGMENT.read,
             "/a%C3",
             ("ENCODING", START + 2),
             f"the text is no UTF-8 at index {START + 2}, a lone surrogate or an octet that is none",
         ),
         (
-            STANDARD.read_json_pointer,
+            STANDARD.read,
             f"/a{LONE}",
             ("ENCODING", START + 2),
             f"the text is no UTF-8 at index {START + 2}, a lone surrogate or an octet that is none",
         ),
         (
-            STANDARD.read_json_pointer,
+            STANDARD.read,
             "a/",
             ("START", START),
             f"the text is not empty and its first character, at index {START}, is not '/'",
         ),
         (
-            FRAGMENT.read_json_pointer,
+            FRAGMENT.read,
             "a/",
             ("START", START),
             f"the text is not empty and its first character, at index {START}, is not '/'",
         ),
         (
-            STANDARD.read_json_pointer,
+            STANDARD.read,
             "/a~\U0001f600",
             ("ESCAPE", START + 2),
             f"the '~' at index {START + 2} is not followed by '0' or '1'",
         ),
         (
-            FRAGMENT.read_json_pointer,
+            FRAGMENT.read,
             "/a%7E",
             ("ESCAPE", START + 2),
             f"the '~' at index {START + 2} is not followed by '0' or '1'",
@@ -106,37 +106,37 @@ def test_the_message_of_a_constraint_is_as_stated_and_quotes_no_text() -> None:
     long = "/" + "\U000000e9" * 1100
     cases = [
         (
-            JsonPointerFormat(max_length=10).read_json_pointer,
+            JsonPointerFormat(max_length=10).read,
             BEFORE + long,
             "MAX_LENGTH",
             "max_length 10",
         ),
         (
-            JsonPointerFormat(max_length=0).read_json_pointer,
+            JsonPointerFormat(max_length=0).read,
             "/\U0001f600",
             "MAX_LENGTH",
             "max_length 0",
         ),
         (
-            JsonPointerFormat(min_length=1000).read_json_pointer,
+            JsonPointerFormat(min_length=1000).read,
             "/\U0001f600",
             "MIN_LENGTH",
             "min_length 1000",
         ),
         (
-            JsonPointerFormat(form="fragment", max_length=3).read_json_pointer,
+            JsonPointerFormat(form="fragment", max_length=3).read,
             "/%C3",
             "MAX_LENGTH",
             "max_length 3",
         ),
         (
-            JsonPointerFormat(form="fragment", min_length=9).read_json_pointer,
+            JsonPointerFormat(form="fragment", min_length=9).read,
             "/%C3",
             "MIN_LENGTH",
             "min_length 9",
         ),
-        (STANDARD.read_json_pointer, long, "MAX_LENGTH", "max_length 1024"),
-        (FRAGMENT.read_json_pointer, "/" * 8193, "MAX_LENGTH", "max_length 8192"),
+        (STANDARD.read, long, "MAX_LENGTH", "max_length 1024"),
+        (FRAGMENT.read, "/" * 8193, "MAX_LENGTH", "max_length 8192"),
     ]
     for read, text, constraint, option in cases:
         error = _refusal(read, text)
@@ -161,10 +161,10 @@ def test_the_error_types() -> None:
 
 
 def _all_refusals() -> Iterator[ValueError]:
-    yield _refusal(STANDARD.read_json_pointer, BEFORE + "a/", START)
-    yield _refusal(FRAGMENT.read_json_pointer, BEFORE + "/a%80", START)
-    yield _refusal(JsonPointerFormat(max_length=2).read_json_pointer, "/abc")
-    yield _refusal(JsonPointerFormat(form="fragment", min_length=9).read_json_pointer, "/abc")
+    yield _refusal(STANDARD.read, BEFORE + "a/", START)
+    yield _refusal(FRAGMENT.read, BEFORE + "/a%80", START)
+    yield _refusal(JsonPointerFormat(max_length=2).read, "/abc")
+    yield _refusal(JsonPointerFormat(form="fragment", min_length=9).read, "/abc")
     # A token to write is no text that is read: its refusal is a plain ``ValueError``.
     with pytest.raises(ValueError, match="lone surrogate") as caught:
         JsonPointer([f"a{LONE}"])
@@ -196,7 +196,7 @@ def test_pickles_and_copies_whole() -> None:
 
 def test_keeps_nothing_of_the_text() -> None:
     text = "/\U0001f600~\U0000ff21" * 2
-    error = _refusal(STANDARD.read_json_pointer, text)
+    error = _refusal(STANDARD.read, text)
     assert isinstance(error, JsonPointerSyntaxError)
     held = [*vars(error).values(), *error.args, error.__cause__, error.__context__]
     assert all(value is not text for value in held)
@@ -213,8 +213,8 @@ def test_a_refusal_of_every_reason_has_no_context_that_holds_the_text() -> None:
     # A fragment refused for ENCODING was once raised from inside the handler of the host's decoder
     # error, whose ``object`` is the octets, which are the text: ``from None`` hides that and keeps
     # it as the ``__context__``.
-    pointer = STANDARD.read_json_pointer
-    fragment = FRAGMENT.read_json_pointer
+    pointer = STANDARD.read
+    fragment = FRAGMENT.read
     cases = [
         (pointer, "/a" + LONE, "ENCODING"),
         (pointer, "a", "START"),
@@ -240,7 +240,7 @@ def test_a_refusal_of_every_reason_has_no_context_that_holds_the_text() -> None:
     assert reasons == {"CHARACTER", "PERCENT", "ENCODING", "START", "ESCAPE"}
     # And with options, and in a range of a larger text, which reads the octets as well.
     with pytest.raises(JsonPointerSyntaxError) as caught:
-        JsonPointerFormat(form="fragment", max_length=100).read_json_pointer("x/%80", 1)
+        JsonPointerFormat(form="fragment", max_length=100).read("x/%80", 1)
     assert caught.value.__context__ is None
 
 
@@ -254,8 +254,8 @@ def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
             assert str(error)
         expected = [str(error) for error in _all_refusals()]
         # A part that starts at an index of many digits is read, as ``re`` reads one, as empty.
-        assert STANDARD.read_json_pointer("a", big, big + 5) == JsonPointer()
-        assert STANDARD.read_json_pointer("/a", -big, big) == JsonPointer(["a"])
+        assert STANDARD.read("a", big, big + 5) == JsonPointer()
+        assert STANDARD.read("/a", -big, big) == JsonPointer(["a"])
         # Options of many digits are refused without their number in the message.
         for option in ("max_length", "min_length"):
             for form in ("text", "fragment"):
@@ -285,11 +285,11 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
     gc.disable()
     try:
         for read, text in (
-            (STANDARD.read_json_pointer, "a"),
-            (STANDARD.read_json_pointer, "/~"),
-            (FRAGMENT.read_json_pointer, "/%80"),
-            (FRAGMENT.read_json_pointer, "/%"),
-            (JsonPointerFormat(max_length=1).read_json_pointer, "/ab"),
+            (STANDARD.read, "a"),
+            (STANDARD.read, "/~"),
+            (FRAGMENT.read, "/%80"),
+            (FRAGMENT.read, "/%"),
+            (JsonPointerFormat(max_length=1).read, "/ab"),
         ):
             with pytest.raises(JsonPointerParserError):
                 read(text)
@@ -297,7 +297,7 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
         with pytest.raises(ValueError, match="lone surrogate"):
             JsonPointer([LONE])
         assert gc.collect() == 0
-        assert STANDARD.try_read_json_pointer("a") is None
+        assert STANDARD.try_read("a") is None
         assert STANDARD.is_valid("a") is False
         assert gc.collect() == 0
     finally:
@@ -307,7 +307,7 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
 def test_the_traceback_holds_the_text_and_is_let_go_of_by_with_traceback() -> None:
     text = "/" * 3 + "~"
     with pytest.raises(JsonPointerParserError) as caught:
-        STANDARD.read_json_pointer(text)
+        STANDARD.read(text)
     error = caught.value
     assert error.__traceback__ is not None
     assert error.with_traceback(None).__traceback__ is None
@@ -317,7 +317,7 @@ def test_every_refusing_path_holds_nothing_of_the_text() -> None:
     # A text of a distinctive piece, refused on each path: for each reason, each constraint, the
     # fragment's octets that ltr8-unicode-units judges, a range of a larger text, and the parsers.
     piece = "q\U0001f600\U000000e9Z"
-    parse, fragment = STANDARD.read_json_pointer, FRAGMENT.read_json_pointer
+    parse, fragment = STANDARD.read, FRAGMENT.read
     paths: list[tuple[Any, str, tuple[int, ...]]] = [
         (parse, "/" + piece + LONE, ()),
         (parse, piece, ()),
@@ -331,10 +331,10 @@ def test_every_refusing_path_holds_nothing_of_the_text() -> None:
         (fragment, "/a%E2%82", ()),
         (fragment, "/qZ%7E", ()),
         (fragment, "q" + "Z" * 9000, ()),
-        (JsonPointerFormat(max_length=3).read_json_pointer, "/" + piece, ()),
-        (JsonPointerFormat(min_length=40).read_json_pointer, "/" + piece, ()),
-        (JsonPointerFormat(form="fragment", max_length=3).read_json_pointer, "/qZqZ", ()),
-        (JsonPointerFormat(form="fragment", min_length=40).read_json_pointer, "/qZ", ()),
+        (JsonPointerFormat(max_length=3).read, "/" + piece, ()),
+        (JsonPointerFormat(min_length=40).read, "/" + piece, ()),
+        (JsonPointerFormat(form="fragment", max_length=3).read, "/qZqZ", ()),
+        (JsonPointerFormat(form="fragment", min_length=40).read, "/qZ", ()),
     ]
     for read, text, arguments in paths:
         error = _refusal(read, text, *arguments)

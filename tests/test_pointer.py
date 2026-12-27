@@ -14,7 +14,7 @@ from tests import FRAGMENT, STANDARD
 def test_a_pointer_is_made_of_tokens_and_the_empty_pointer_of_none() -> None:
     assert JsonPointer().tokens == ()
     assert str(JsonPointer()) == ""
-    assert JsonPointer() == JsonPointer(()) == JsonPointer([]) == STANDARD.read_json_pointer("")
+    assert JsonPointer() == JsonPointer(()) == JsonPointer([]) == STANDARD.read("")
     pointer = JsonPointer(["a/b", "m~n", "", "~1", "\U000000e9"])
     assert str(pointer) == "/a~1b/m~0n//~01/\U000000e9"
     assert pointer.tokens == ("a/b", "m~n", "", "~1", "\U000000e9")
@@ -28,7 +28,7 @@ def test_a_pointer_is_made_of_tokens_and_the_empty_pointer_of_none() -> None:
 
 
 def test_the_tokens_are_a_tuple_of_plain_str_made_afresh() -> None:
-    pointer = STANDARD.read_json_pointer("/a/b")
+    pointer = STANDARD.read("/a/b")
     assert type(pointer.tokens) is tuple
     assert all(type(token) is str for token in pointer.tokens)
     assert pointer.tokens is not pointer.tokens
@@ -45,11 +45,11 @@ def test_the_empty_pointer_is_true_and_has_no_length() -> None:
 
 
 def test_two_pointers_are_equal_where_their_tokens_are() -> None:
-    one, two = JsonPointer(["a", "b"]), STANDARD.read_json_pointer("/a/b")
+    one, two = JsonPointer(["a", "b"]), STANDARD.read("/a/b")
     assert one == two
     assert hash(one) == hash(two)
     assert {one: 1}[two] == 1
-    assert FRAGMENT.read_json_pointer("/a%2Fb") == one
+    assert FRAGMENT.read("/a%2Fb") == one
     assert one != JsonPointer(["a"])
     assert one != JsonPointer(["a", "b", ""])
     assert JsonPointer(["a/b"]) != JsonPointer(["a", "b"])
@@ -58,7 +58,7 @@ def test_two_pointers_are_equal_where_their_tokens_are() -> None:
     assert one != ("a", "b")
     assert one is not None
     assert (one == "/a/b") is False
-    assert len({JsonPointer(), JsonPointer(()), STANDARD.read_json_pointer("")}) == 1
+    assert len({JsonPointer(), JsonPointer(()), STANDARD.read("")}) == 1
 
 
 def test_a_pointer_is_immutable() -> None:
@@ -77,7 +77,7 @@ def test_a_pointer_is_immutable() -> None:
 
 
 def test_the_parent_and_the_child() -> None:
-    pointer = STANDARD.read_json_pointer("/a/b/~1")
+    pointer = STANDARD.read("/a/b/~1")
     assert pointer.parent == JsonPointer(["a", "b"])
     assert pointer.parent is not None
     assert pointer.parent.parent == JsonPointer(["a"])
@@ -89,7 +89,7 @@ def test_the_parent_and_the_child() -> None:
     assert JsonPointer(["a", "b/c"]).parent == JsonPointer(["a"])
     assert JsonPointer().child("a/b") == JsonPointer(["a/b"])
     assert JsonPointer(["a"]).child("") == JsonPointer(["a", ""])
-    assert JsonPointer(["a"]).child("~") == STANDARD.read_json_pointer("/a/~0")
+    assert JsonPointer(["a"]).child("~") == STANDARD.read("/a/~0")
     assert pointer.parent.child("/") == pointer
     assert type(pointer.parent) is JsonPointer
     for token in (b"a", 1, None, ["a"]):
@@ -104,8 +104,8 @@ def test_writing_and_making_are_not_limited() -> None:
     assert len(str(pointer)) > 8192
     assert pointer.tokens == tuple(tokens)
     assert len(pointer.fragment()) > 8192 * 2
-    assert STANDARD.try_read_json_pointer(str(pointer)) is None
-    assert JsonPointerFormat(max_length=8192).try_read_json_pointer(str(pointer)) is None
+    assert STANDARD.try_read(str(pointer)) is None
+    assert JsonPointerFormat(max_length=8192).try_read(str(pointer)) is None
     assert pointer.parent is not None
     assert pointer.parent.child(tokens[0]) == pointer
 
@@ -130,17 +130,17 @@ def test_repr_pickle_and_copy() -> None:
         assert type(clone) is JsonPointer
     assert pickle.loads(pickle.dumps(JsonPointer())) == JsonPointer()
     # A pickle holds tokens, which are judged as any are: no text that is no pointer is made.
-    assert pickle.dumps(pointer) == pickle.dumps(STANDARD.read_json_pointer(str(pointer)))
+    assert pickle.dumps(pointer) == pickle.dumps(STANDARD.read(str(pointer)))
 
 
 def test_a_pointer_holds_its_text_alone_and_a_plain_str() -> None:
     text = "/a/b/c" * 150
-    pointer = STANDARD.read_json_pointer(text)
+    pointer = STANDARD.read(text)
     assert JsonPointer.__slots__ == ("_text",)
     tracemalloc.start()
     try:
         before = tracemalloc.get_traced_memory()[0]
-        again = STANDARD.read_json_pointer(text)
+        again = STANDARD.read(text)
         held = tracemalloc.get_traced_memory()[0] - before
     finally:
         tracemalloc.stop()
@@ -171,5 +171,5 @@ def test_two_pointers_of_as_many_octets_are_not_equal() -> None:
         assert one != two
         assert (one == two) is False
     assert JsonPointer(["a"]) != JsonPointer(["b"])
-    assert STANDARD.read_json_pointer("/a") != STANDARD.read_json_pointer("/b")
-    assert FRAGMENT.read_json_pointer("/a") != FRAGMENT.read_json_pointer("/b")
+    assert STANDARD.read("/a") != STANDARD.read("/b")
+    assert FRAGMENT.read("/a") != FRAGMENT.read("/b")

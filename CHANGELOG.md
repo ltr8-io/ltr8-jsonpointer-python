@@ -21,11 +21,11 @@ What it gains:
   constructor with the keywords `form`, `'text'` or `'fragment'`, `max_length`, `min_length`,
   `read_refusal` and `write_refusal`. `JsonPointerFormat.STANDARD` and `JsonPointerFormat.FRAGMENT`
   are the two forms of no other option, and `form`, `max_length` and `min_length` answer what
-  holds, the default included. Its reads are `read_json_pointer`, `read_str`, the text as given,
+  holds, the default included. Its reads are `read`, `read_str`, the text as given,
   and `read_value`, a value of the caller's folded from the tokens from a start, each with a
   `try_` beside it and `is_valid`, each of a text and of a range of one by `pos` and `endpos`. Its
-  writes are `write_json_pointer`, `write_value`, of a caller's tokens, and `write_str`, each
-  answering a `str`, with `is_writable_json_pointer`, `is_writable_value` and `is_writable_str`,
+  writes are `write`, `write_value`, of a caller's tokens, and `write_str`, each
+  answering a `str`, with `is_writable`, `is_writable_value` and `is_writable_str`,
   true exactly where the write would write.
 - A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
   `memoryview` of bytes, read in place, its index counting octets. The suite's 522 cases of `octets`

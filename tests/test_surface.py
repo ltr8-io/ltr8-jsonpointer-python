@@ -16,17 +16,17 @@ ALIASES = {"Constraint", "Form", "Octets", "Reason", "TextReason"}
 FUNCTIONS = ["array_index", "is_after_last", "is_array_index"]
 READS = [
     "is_valid",
-    "read_json_pointer",
+    "read",
     "read_str",
-    "try_read_json_pointer",
+    "try_read",
     "try_read_str",
 ]
 VALUE_READS = ["read_value", "try_read_value"]
 WRITES = [
-    "is_writable_json_pointer",
+    "is_writable",
     "is_writable_str",
     "is_writable_value",
-    "write_json_pointer",
+    "write",
     "write_str",
     "write_value",
 ]
@@ -180,11 +180,11 @@ def test_every_type_hint_resolves() -> None:
     assert get_type_hints(JsonPointer.__new__)["tokens"].__name__ == "Iterable"
     assert get_type_hints(JsonPointer.fragment)["return"] is str
     assert get_type_hints(JsonPointer.tokens.fget)["return"] == tuple[str, ...]  # type: ignore[attr-defined]
-    assert get_type_hints(JsonPointerFormat.read_json_pointer)["return"] is JsonPointer
-    assert get_type_hints(JsonPointerFormat.read_json_pointer)["text"] == str | library.Octets
-    assert get_type_hints(JsonPointerFormat.try_read_json_pointer)["return"] == JsonPointer | None
+    assert get_type_hints(JsonPointerFormat.read)["return"] is JsonPointer
+    assert get_type_hints(JsonPointerFormat.read)["text"] == str | library.Octets
+    assert get_type_hints(JsonPointerFormat.try_read)["return"] == JsonPointer | None
     assert get_type_hints(JsonPointerFormat.read_str)["return"] is str
-    assert get_type_hints(JsonPointerFormat.write_json_pointer)["return"] is str
+    assert get_type_hints(JsonPointerFormat.write)["return"] is str
     assert get_type_hints(JsonPointerFormat.write_str)["text"] is str
     assert get_type_hints(JsonPointerFormat.__init__)["max_length"] == int | None
     assert get_type_hints(JsonPointerFormat.__init__)["form"] == library.Form

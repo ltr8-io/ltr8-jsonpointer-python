@@ -184,9 +184,9 @@ def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
     for number, fmt in enumerate(made):
         name = "format" if number == len(made) - 1 else "constant"
         yield (
-            f"{name}.read_json_pointer",
-            fmt.read_json_pointer,
-            fmt.try_read_json_pointer,
+            f"{name}.read",
+            fmt.read,
+            fmt.try_read,
             fmt.is_valid,
         )
         yield f"{name}.read_value", *_through_fold(fmt)
@@ -219,7 +219,7 @@ def _through_str(fmt: JsonPointerFormat) -> tuple[Read, Read, Read]:
         )
         if read != expected or type(read) is not str:
             raise AssertionError(f"read_str answered {read!a}, and not the text as given")
-        return fmt.read_json_pointer(text, pos, endpos)
+        return fmt.read(text, pos, endpos)
 
     def read(text: Text, pos: int, endpos: int) -> JsonPointer | None:
         return given(text, pos, endpos, fmt.read_str(text, pos, endpos))
@@ -345,7 +345,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:  # noqa: PLR09
     limit = {"max_length": case.options["max_length"]} if "max_length" in case.options else {}
     writer = _format(case, limit)
     writes: list[tuple[str, Callable[[], str]]] = [
-        ("write_json_pointer", lambda: writer.write_json_pointer(pointer)),
+        ("write", lambda: writer.write(pointer)),
         ("write_value", lambda: writer.write_value(tokens)),
     ]
     for name, write in writes:
@@ -356,7 +356,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:  # noqa: PLR09
         if by_format != accepted.written:
             failures.append(f"written: {name}: {by_format!a}, and not {accepted.written!a}")
     # The text written is read again, under the case's maximum and no minimum.
-    reread = writer.try_read_json_pointer(accepted.written or "")
+    reread = writer.try_read(accepted.written or "")
     if reread != pointer:
         failures.append(f"again: the written text is read as {reread!r}")
     # The text as read is written as it is given, under the case's options.
@@ -376,9 +376,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:  # noqa: PLR09
     if str(JsonPointer()) != "" or JsonPointer().tokens != ():
         failures.append("empty: the pointer of no token has text")
     if fragment:
-        read = _format(case).try_read_json_pointer(
-            case.text if case.text is not None else case.octets or b""
-        )
+        read = _format(case).try_read(case.text if case.text is not None else case.octets or b"")
         if read != pointer:
             failures.append(f"fragment: the read is {read!r}")
     return failures
@@ -396,10 +394,10 @@ def _judge_value(case: Case) -> list[str]:
         pointer = JsonPointer(tokens)
         written = {
             "write_value": widest.write_value(tokens),
-            "write_json_pointer": widest.write_json_pointer(pointer),
+            "write": widest.write(pointer),
             "the pointer's own": pointer.fragment() if _form(case) == "fragment" else str(pointer),
         }
-        writable = widest.is_writable_value(tokens) and widest.is_writable_json_pointer(pointer)
+        writable = widest.is_writable_value(tokens) and widest.is_writable(pointer)
         held = len(case.outcome.text) <= standard.max_length
         if standard.is_writable_value(tokens) is not held:
             return [f"value: the format of no option holds the write to its maximum: {held}"]

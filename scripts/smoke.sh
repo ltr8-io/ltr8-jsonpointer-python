@@ -48,15 +48,15 @@ if not installed.is_relative_to(pathlib.Path(sys.prefix).resolve()):
     sys.exit(f"imported from {installed}, not from the environment")
 
 STANDARD, FRAGMENT = JsonPointerFormat.STANDARD, JsonPointerFormat.FRAGMENT
-pointer = STANDARD.read_json_pointer("/a~1b/0")
+pointer = STANDARD.read("/a~1b/0")
 if pointer.tokens != ("a/b", "0"):
     sys.exit(f"wrong tokens {pointer.tokens}")
-if FRAGMENT.write_json_pointer(pointer) != "/a~1b/0" or FRAGMENT.read_json_pointer(b"/a~1b/%30") != pointer:
+if FRAGMENT.write(pointer) != "/a~1b/0" or FRAGMENT.read(b"/a~1b/%30") != pointer:
     sys.exit("wrong fragment")
 if JsonPointerFormat(max_length=3).is_valid("/a/b"):
     sys.exit("a text past max_length was read")
 try:
-    STANDARD.read_json_pointer("/a~2")
+    STANDARD.read("/a~2")
 except JsonPointerSyntaxError as error:
     if (error.reason, error.index) != ("ESCAPE", 2):
         sys.exit(f"refused for {error.reason} at {error.index}")

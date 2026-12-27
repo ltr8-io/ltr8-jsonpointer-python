@@ -87,8 +87,8 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
         JsonPointerFormat(form="fragment", max_length=65537)
     assert "the text is of more code points than max_length 1024" in PROSE
     with pytest.raises(ValueError, match=r"^the text is of more code points than max_length 1024$"):
-        STANDARD.read_json_pointer("/" + "a" * 1024)
-    assert STANDARD.read_json_pointer("/" + "a" * 1023)
+        STANDARD.read("/" + "a" * 1024)
+    assert STANDARD.read("/" + "a" * 1023)
     assert "`/" + "\U000000e9" + "` is 2" in PROSE
     assert len("/\U000000e9") == 2
     assert "a lone surrogate counts 1" in PROSE
@@ -96,7 +96,7 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
     # A write is held to the bounds, and the pointer's own spellings are not.
     assert "`STANDARD` refuses to write a pointer of more than 1,024 code points" in PROSE
     pointer = library.JsonPointer(["a" * 1024])
-    assert not STANDARD.is_writable_json_pointer(pointer)
+    assert not STANDARD.is_writable(pointer)
     assert len(str(pointer)) == len(pointer.fragment()) == 1025
 
 
