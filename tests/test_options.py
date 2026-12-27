@@ -170,6 +170,11 @@ def test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole(for
     assert {one, two} == {one}
     other = "fragment" if form == "text" else "text"
     assert _make(form) != _make(other)
+    # The form is of the format, though every bound is the same.
+    for bounds in ({"max_length": 1024}, {"max_length": 64, "min_length": 2}):
+        assert _make(form, **bounds) != _make(other, **bounds)
+        assert {_make(form, **bounds), _make(other, **bounds)} != {_make(form, **bounds)}
+    assert _make("fragment", max_length=1024) != STANDARD
     assert (_make(form) == _make(other)) is False
     assert one not in {"not a format", 20}
     # The refusals are of the format: one of another refusal is another format, by identity.

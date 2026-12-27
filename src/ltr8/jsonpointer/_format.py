@@ -26,10 +26,11 @@ from ._read import (
     Octets,
     SyntaxFault,
     byte_view,
-    check_octets,
     clamp,
     fragment_of,
+    is_str,
     length_fault,
+    octets_of,
     part,
     read,
     read_octets,
@@ -52,12 +53,13 @@ _DEFAULTS: dict[Form, tuple[int, int]] = {
 def _whole(name: str, given: object, upper: int) -> int | None:
     if given is None:
         return None
-    # A bool is an int in Python, and no number of code points.
-    if not isinstance(given, int) or isinstance(given, bool):
-        raise TypeError(f"{name} must be an int, not {type(given).__name__}")
+    # A bool is an int in Python, and no number of code points. Of the type, as ``is_str`` says.
+    kind = type(given)
+    if not issubclass(kind, int) or issubclass(kind, bool):
+        raise TypeError(f"{name} must be an int, not {kind.__name__}")
     # A plain int, made before it is compared: an ``int`` subclass may compare as it likes, and an
     # ``IntEnum`` would otherwise be shown and pickled as itself.
-    whole = int.__index__(given)
+    whole = int.__index__(given)  # type: ignore[arg-type]
     if whole < 0:
         raise ValueError(f"{name} is below 0")
     if whole > upper:
@@ -73,13 +75,14 @@ def _refusal(name: str, given: object, methods: tuple[str, ...]) -> None:
 
 def _spelt(tokens: Iterable[object]) -> str | None:
     """The text of the tokens, or None where one holds a lone surrogate, which no form spells."""
-    if isinstance(tokens, str | bytes | bytearray | memoryview):
+    # Of the type, as ``is_str`` says, for the tokens and for each token.
+    if issubclass(type(tokens), str | bytes | bytearray | memoryview):
         raise TypeError(
             f"tokens must be an iterable of str, and a {type(tokens).__name__} is not read as one"
         )
     written = []
     for position, token in enumerate(tokens):
-        if not isinstance(token, str):
+        if not is_str(token):
             raise TypeError(f"token {position} must be a str, not {type(token).__name__}")
         # By ``str``'s own methods, which a subclass cannot override. ``~`` is escaped first.
         written.append("/" + str.replace(str.replace(token, "~", "~0"), "/", "~1"))
@@ -242,11 +245,14 @@ class JsonPointerFormat:
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        if not isinstance(form, str):
+        if not is_str(form):
             raise TypeError(f"form must be a str, not {type(form).__name__}")
-        if form not in _FORMS:
+        # A plain ``str``, made before it is judged: by ``str``'s own equality and hash, so that no
+        # ``__eq__`` or ``__hash__`` of a subclass is called.
+        named = str.__str__(form)
+        if named not in _FORMS:
             raise ValueError("form is neither 'text' nor 'fragment'")
-        default, upper = _DEFAULTS[form]
+        default, upper = _DEFAULTS[named]
         most = _whole("max_length", max_length, upper)
         least = _whole("min_length", min_length, upper)
         most = default if most is None else most
@@ -258,8 +264,8 @@ class JsonPointerFormat:
         _refusal("read_refusal", reading, ("syntax", "length"))
         _refusal("write_refusal", writing, ("syntax", "length", "unwritable"))
         setting = object.__setattr__
-        setting(self, "_form", str.__str__(form))
-        setting(self, "_fragment", form == "fragment")
+        setting(self, "_form", named)
+        setting(self, "_fragment", named == "fragment")
         setting(self, "_least", least)
         setting(self, "_most", most)
         setting(self, "_read_refusal", reading)
@@ -435,7 +441,7 @@ class JsonPointerFormat:
                 ``length``, handed the constraint, the count and the bound and no text.
             TypeError: if the text is no ``str``.
         """
-        if not isinstance(text, str):
+        if not is_str(text):
             raise TypeError(f"the text must be a str, not {type(text).__name__}")
         size = str.__len__(text)
         found = read(text, self._fragment, self._least, self._most, 0, size)
@@ -447,7 +453,7 @@ class JsonPointerFormat:
 
     def is_writable_str(self, text: str, /) -> bool:
         """Whether ``write_str`` writes the text: what ``is_valid`` answers of a ``str``."""
-        if not isinstance(text, str):
+        if not is_str(text):
             raise TypeError(f"the text must be a str, not {type(text).__name__}")
         return self.is_valid(text)
 
@@ -456,11 +462,10 @@ class JsonPointerFormat:
     def _judge(
         self, text: str | Octets, pos: int, endpos: int
     ) -> tuple[str | SyntaxFault | LengthFault, int, int]:
-        if isinstance(text, str):
+        if is_str(text):
             start, end = clamp(str.__len__(text), pos, endpos)
             return read(text, self._fragment, self._least, self._most, start, end), start, end
-        check_octets(text)
-        view = byte_view(text)
+        view = byte_view(octets_of(text))
         try:
             start, end = clamp(view.nbytes, pos, endpos)
             found = read_octets(view, self._fragment, self._least, self._most, start, end)
@@ -473,15 +478,14 @@ class JsonPointerFormat:
     ) -> Exception:
         if isinstance(fault, SyntaxFault):
             return self._read_refusal.syntax(text, start, end, self, fault.reason, fault.at)
-        count = code_point_length(text, start, end)
         return self._read_refusal.length(
-            text, start, end, self, fault.constraint, count, fault.bound
+            text, start, end, self, fault.constraint, _count(text, start, end), fault.bound
         )
 
     def _as_given(self, text: str | Octets, start: int, end: int) -> str:
-        if isinstance(text, str):
+        if is_str(text):
             return part(text, start, end)
-        view = byte_view(text)
+        view = byte_view(octets_of(text))
         try:
             return str(view[start:end], "ascii" if self._fragment else "utf-8")
         finally:
@@ -530,6 +534,20 @@ class JsonPointerFormat:
 
     def __reduce__(self) -> tuple[Any, ...]:
         return partial(JsonPointerFormat, **self._given()), ()
+
+
+def _count(text: str | Octets, start: int, end: int) -> int:
+    """
+    The code points of the range, for a refusal alone: of a ``str`` the range's length, and of
+    octets the code points they decode to, read through the buffer of the built-in type they are.
+    """
+    if is_str(text):
+        return end - start
+    view = byte_view(octets_of(text))
+    try:
+        return code_point_length(view, start, end)
+    finally:
+        view.release()
 
 
 def _folded(text: str, fold: Callable[[T, str], T], start: T) -> T:

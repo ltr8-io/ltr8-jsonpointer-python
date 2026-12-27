@@ -375,6 +375,17 @@ def test_octets_are_read_in_place_and_a_bytearray_is_let_go() -> None:
     buffer.extend(b"more")
     del buffer[:]
     assert held.__traceback__ is not None
+    # A view of more than one dimension is read as the bytes it holds, and its range and its count
+    # are of octets, and not of its first dimension.
+    square = memoryview(b"/a/b").cast("B", (2, 2))
+    assert len(square) == 2
+    assert STANDARD.read(square).tokens == ("a", "b")
+    assert STANDARD.read_str(square, 2) == "/b"
+    assert STANDARD.try_read_str(square, 0, 2) == "/a"
+    assert FRAGMENT.read(memoryview(b"/a%41").cast("B", (5, 1))).tokens == ("aA",)
+    with pytest.raises(JsonPointerConstraintError) as length:
+        JsonPointerFormat(max_length=3).read(square)
+    assert (length.value.bound, length.value.count) == (3, 4)
     # An octet beyond ASCII is a character a fragment does not admit; in a pointer it is UTF-8.
     with pytest.raises(JsonPointerSyntaxError) as caught:
         FRAGMENT.read("/\U000000e9".encode())
@@ -385,6 +396,24 @@ def test_octets_are_read_in_place_and_a_bytearray_is_let_go() -> None:
     with pytest.raises(JsonPointerSyntaxError) as caught:
         STANDARD.read("/\U0001f600~".encode())
     assert (caught.value.reason, caught.value.index) == ("ESCAPE", 5)
+
+
+def test_the_text_as_given_is_the_range_read_quiet_or_not() -> None:
+    # Of a range, the quiet read answers the range and not the text from its start, as the read
+    # that raises does.
+    for fmt, whole, pos, endpos, given in (
+        (STANDARD, "xx/a/b~0yy", 2, 8, "/a/b~0"),
+        (FRAGMENT, "#?/a%41#", 2, 7, "/a%41"),
+        (STANDARD, "\U0001f600/\u00e9", 1, 3, "/\u00e9"),
+    ):
+        assert fmt.read_str(whole, pos, endpos) == given
+        assert fmt.try_read_str(whole, pos, endpos) == given
+        octets = whole.encode()
+        start = len(whole[:pos].encode())
+        stop = start + len(given.encode())
+        assert fmt.read_str(octets, start, stop) == given
+        assert fmt.try_read_str(bytearray(octets), start, stop) == given
+        assert fmt.try_read_str(memoryview(octets), start, stop) == given
 
 
 def test_a_format_is_shared_between_threads() -> None:

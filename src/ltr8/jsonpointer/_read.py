@@ -7,8 +7,9 @@ a quiet read and a check make no exception.
 
 import binascii
 import re
+from collections.abc import Callable
 from operator import index
-from typing import NamedTuple, TypeAlias
+from typing import NamedTuple, TypeAlias, TypeGuard, cast
 
 from ltr8.unicode_units import (
     is_longer_than_code_points,
@@ -70,13 +71,50 @@ def clamp(size: int, pos: int, endpos: int) -> tuple[int, int]:
     return start, max(min(index(endpos), size), start)
 
 
+# What ``memoryview`` asks of a buffer, ``inspect.BufferFlags.FULL_RO``: its format, its shape and
+# its strides, read only.
+_FULL_RO = 0x11C
+# The buffers of the built-in types, from Python 3.12, where a class may give one of its own by
+# ``__buffer__``, which ``memoryview`` and every reader of a buffer would then call. Before it no
+# class of Python's can, and ``memoryview`` reads the built-in's.
+_BYTES_BUFFER: Callable[[bytes, int], memoryview] | None = getattr(bytes, "__buffer__", None)
+_BYTEARRAY_BUFFER: Callable[[bytearray, int], memoryview] | None = getattr(
+    bytearray, "__buffer__", None
+)
+
+
+def is_str(text: object) -> TypeGuard[str]:
+    """
+    Whether ``text`` is a ``str``, of a subclass or not, by its type: ``isinstance`` asks an
+    object's ``__class__`` where its type fails, which a subclass of octets may answer itself.
+    """
+    return issubclass(type(text), str)
+
+
+def _buffer(octets: Octets) -> memoryview:
+    """
+    A view of the octets, taken by the buffer of the built-in type they are and never through a
+    subclass's methods. A ``memoryview`` has no subclass.
+    """
+    kind = type(octets)
+    if kind is bytes or kind is bytearray or kind is memoryview or _BYTES_BUFFER is None:
+        return memoryview(octets)
+    if issubclass(kind, bytes):
+        return _BYTES_BUFFER(octets, _FULL_RO)  # type: ignore[arg-type]
+    if _BYTEARRAY_BUFFER is None:
+        raise AssertionError("bytearray has a buffer where bytes has one")
+    return _BYTEARRAY_BUFFER(octets, _FULL_RO)  # type: ignore[arg-type]
+
+
 def byte_view(octets: Octets) -> memoryview:
     """
     The octets as one view of bytes, which the caller releases, so that a ``bytearray`` can be
     resized after a read, a refused one among them. Made with no ``with``, so that a quiet read
-    raises nothing, not even a generator's end.
+    raises nothing, not even a generator's end. The octets are taken through the buffer of
+    ``bytes`` or ``bytearray`` itself: from Python 3.12 a class may give ``memoryview`` a buffer of
+    its own by ``__buffer__``, which would read other octets.
     """
-    whole = memoryview(octets)
+    whole = _buffer(octets)
     if not whole.c_contiguous:
         whole.release()
         raise TypeError("the octets must be one run of bytes")
@@ -90,12 +128,16 @@ def byte_view(octets: Octets) -> memoryview:
     return view
 
 
-def check_octets(text: object) -> None:
-    """A ``TypeError`` where ``text``, which is no ``str``, is no octets either."""
-    if not isinstance(text, bytes | bytearray | memoryview):
+def octets_of(text: object) -> Octets:
+    """
+    The text as octets, or a ``TypeError`` where ``text``, which is no ``str``, is no octets either:
+    by its type, as ``is_str`` says.
+    """
+    if not issubclass(type(text), bytes | bytearray | memoryview):
         raise TypeError(
             f"the text must be a str, bytes, a bytearray or a memoryview, not {type(text).__name__}"
         )
+    return cast(Octets, text)
 
 
 def read(  # noqa: PLR0913, PLR0917 -- the form, the bounds and the range of one read

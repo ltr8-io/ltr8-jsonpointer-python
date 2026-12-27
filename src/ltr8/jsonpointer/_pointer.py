@@ -12,10 +12,11 @@ _NO_TOKENS = ()
 
 def _write_token(token: object, position: int) -> str:
     """The text of one token: ``/``, then the token with its ``~`` and ``/`` escaped."""
-    if not isinstance(token, str):
+    # Of the type: ``isinstance`` asks an object's ``__class__``, which it may answer itself.
+    if not issubclass(type(token), str):
         raise TypeError(f"token {position} must be a str, not {type(token).__name__}")
     # By ``str``'s own methods, which a subclass cannot override. ``~`` is escaped first.
-    return "/" + str.replace(str.replace(token, "~", "~0"), "/", "~1")
+    return "/" + str.replace(str.replace(token, "~", "~0"), "/", "~1")  # type: ignore[arg-type]
 
 
 def _write(tokens: Iterable[object], *, one: bool = False) -> str:
@@ -60,7 +61,7 @@ class JsonPointer:
     _text: str
 
     def __new__(cls, tokens: Iterable[str] = _NO_TOKENS, /) -> Self:
-        if isinstance(tokens, str | bytes | bytearray | memoryview):
+        if issubclass(type(tokens), str | bytes | bytearray | memoryview):
             raise TypeError(
                 f"tokens must be an iterable of str, and a {type(tokens).__name__} is not read as "
                 "one: JsonPointerFormat.STANDARD.read reads a text"
