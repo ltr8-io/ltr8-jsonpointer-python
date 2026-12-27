@@ -92,6 +92,7 @@ try:
     short.read("/foo/bar/baz")
 except JsonPointerConstraintError as error:
     error.constraint  # 'MAX_LENGTH'
+    error.bound, error.count  # (8, 12)
 short.is_writable_value(["foo", "bar", "baz"])  # False
 ```
 
@@ -161,7 +162,7 @@ and each option is by keyword. A text is a `str`, or its UTF-8 in `bytes`, a `by
 | Whether a token is an array index, and its value    | `is_array_index(token, /)`, `array_index(token, /)`             |
 | Whether a token is `-`                              | `is_after_last(token, /)`                                       |
 | A text that is no pointer or fragment               | `JsonPointerSyntaxError`: `reason`, `index`                     |
-| A text of a length the options refuse               | `JsonPointerConstraintError`: `constraint`, `bound`             |
+| A text of a length the options refuse               | `JsonPointerConstraintError`: `constraint`, `bound`, `count`    |
 | Either of them                                      | `JsonPointerParserError`, a `ValueError`                        |
 | Tokens to write that no form spells                 | `JsonPointerTextError`, a `ValueError`: `reason`, `'LONE_SURROGATE'` |
 | A token that holds a lone surrogate, made a pointer | a plain `ValueError`, from `JsonPointer(...)` and `child`       |

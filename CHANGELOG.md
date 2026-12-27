@@ -42,6 +42,10 @@ What it gains:
   own, `TextReason`, whose one value is `'LONE_SURROGATE'`: what a write of a caller's tokens
   raises by default where a token holds a lone surrogate, which no form spells.
 - The types `Form`, `Octets` and `TextReason`.
+- `JsonPointerConstraintError.count`, the code points of the text refused, of the range read or of
+  the text a write would have written, beside the `bound`, and the last of its `args`. It is typed
+  `int | None`, `None` being for a constraint that is no length, which no `Constraint` of this
+  library is.
 
 What it must change:
 
@@ -52,8 +56,8 @@ What it must change:
 - A read of octets, a `TypeError` in 1.0.0, is read.
 
 `JsonPointer`'s other members, the questions of a token, `JsonPointerParserError`,
-`JsonPointerSyntaxError` and its `Reason`, and `JsonPointerConstraintError` and its `Constraint` are
-unchanged, and so is every answer of a read of a `str`. The README's example of a refusal for
+`JsonPointerSyntaxError` and its `Reason`, and `JsonPointerConstraintError`'s `constraint`,
+`bound` and message and its `Constraint` are unchanged, and so is every answer of a read of a `str`. The README's example of a refusal for
 `max_length` read a text within it, and raised nothing: it now reads one beyond it.
 
 ## 1.0.0 - 2026-12-17

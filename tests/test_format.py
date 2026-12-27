@@ -253,6 +253,7 @@ def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
         "the text is of more code points than max_length 4",
         "MAX_LENGTH",
         4,
+        9,
     )
 
 

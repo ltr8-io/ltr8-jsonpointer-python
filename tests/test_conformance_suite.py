@@ -475,6 +475,14 @@ def _expected(case: Case, start: int) -> tuple[object, ...]:
     raise AssertionError(f"{case.id} states no answer to a read")
 
 
+def _code_points(text: Text | bytearray, pos: int, endpos: int) -> int:
+    """The code points of the range, as a length refusal counts them: of octets, each ill-formed
+    part of the UTF-8 one, as Python's decoder replaces each with one U+FFFD."""
+    whole = text if isinstance(text, str) else bytes(text)
+    part = whole[max(pos, 0) : max(endpos, 0)]
+    return len(part) if isinstance(part, str) else len(part.decode("utf-8", "replace"))
+
+
 def _answer(  # noqa: PLR0911 -- an answer for each kind of thing a read can give
     read: Read, text: Text | bytearray, pos: int, endpos: int, *, raising: bool = True
 ) -> tuple[object, ...]:
@@ -483,6 +491,9 @@ def _answer(  # noqa: PLR0911 -- an answer for each kind of thing a read can giv
     except JsonPointerSyntaxError as error:
         return ("refused", error.reason, error.index)
     except JsonPointerConstraintError as error:
+        count = _code_points(text, pos, endpos)
+        if error.count != count:
+            return ("raised", f"a count of {error.count!r}, where the range is of {count}")
         return ("broken", error.constraint)
     except Exception as error:  # whatever else is raised fails the case, and not the run
         return ("raised", repr(error))

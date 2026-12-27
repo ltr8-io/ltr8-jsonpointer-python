@@ -570,7 +570,7 @@ class _LibraryReadRefusal:
         bound: int,
         /,
     ) -> Exception:
-        return constraint_error(constraint, bound)
+        return constraint_error(constraint, count, bound)
 
     def __repr__(self) -> str:
         return "JsonPointerFormat.DEFAULT_READ_REFUSAL"
@@ -590,7 +590,7 @@ class _LibraryWriteRefusal:
     def length(
         self, fmt: JsonPointerFormat, constraint: Constraint, count: int, bound: int, /
     ) -> Exception:
-        return constraint_error(constraint, bound)
+        return constraint_error(constraint, count, bound)
 
     def unwritable(self, fmt: JsonPointerFormat, reason: TextReason, /) -> Exception:
         return JsonPointerTextError(
@@ -617,12 +617,12 @@ _MESSAGES: dict[Reason, str] = {
 }
 
 
-def constraint_error(name: Constraint, bound: int) -> JsonPointerConstraintError:
+def constraint_error(name: Constraint, count: int, bound: int) -> JsonPointerConstraintError:
     if name == "MIN_LENGTH":
         message = f"the text is of fewer code points than min_length {bound}"
     else:
         message = f"the text is of more code points than max_length {bound}"
-    return JsonPointerConstraintError(message, name, bound)
+    return JsonPointerConstraintError(message, name, bound, count)
 
 
 _READ = _LibraryReadRefusal()

@@ -87,6 +87,7 @@ def test_publishes_these_members() -> None:
     assert inspect.get_annotations(library.JsonPointerConstraintError) == {
         "constraint": library.Constraint,
         "bound": int | None,
+        "count": int | None,
     }
     assert inspect.get_annotations(library.JsonPointerTextError) == {"reason": library.TextReason}
     assert _public(library.JsonPointerParserError) == ["add_note", "args", "with_traceback"]

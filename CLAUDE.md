@@ -353,7 +353,7 @@ rework keeps is the same; this is the part of it this library has.
 - A token to write that holds a lone surrogate is a plain `ValueError` from `JsonPointer(...)` and
   `child`, and a `JsonPointerTextError` from a format's `write_value`. A refusal of the options is
   a `ValueError`, the `TypeError` where an option is of a wrong type. A refusal for the length is a
-  `JsonPointerConstraintError`, with no count and no index.
+  `JsonPointerConstraintError`, with its count of code points and no index.
 - The octets of a fragment are made by `binascii.a2b_qp`, which reads `=` and two digits in C. The
   grammar has been judged first, so that no line end or space reaches it, and a `=` that the
   fragment holds is escaped.

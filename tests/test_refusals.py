@@ -4,7 +4,7 @@ import copy
 import gc
 import pickle
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -147,7 +147,9 @@ def test_the_message_of_a_constraint_is_as_stated_and_quotes_no_text() -> None:
         assert str(error) == message
         # The bound is the figure of the option, and no part of the text.
         assert error.bound == int(option.rsplit(" ", 1)[1])
-        assert error.args == (message, constraint, error.bound)
+        # The count is the text's code points: an astral character is one, not two.
+        assert error.count == len(text)
+        assert error.args == (message, constraint, error.bound, error.count)
         assert not hasattr(error, "index")
         assert not set(str(error)) & set(SECRET)
 
@@ -353,3 +355,42 @@ def test_every_refusing_path_holds_nothing_of_the_text() -> None:
                 continue
             assert text[start : start + 3] not in shown
         assert not set(shown) & set("\U0001f600\U000000e9Z\U0000ff21")
+
+
+def test_a_length_refusal_counts_code_points_of_a_read_and_of_a_write() -> None:
+    astral = "\U0001f600"
+    # A read of a str, of a range, and of octets: each counts the code points of what it reads.
+    error = _refusal(JsonPointerFormat(max_length=2).read, "/" + astral * 3)
+    assert isinstance(error, JsonPointerConstraintError)
+    assert (error.constraint, error.bound, error.count) == ("MAX_LENGTH", 2, 4)
+    error = _refusal(JsonPointerFormat(min_length=9).read, "xx/" + astral * 2 + "yy", 2, 5)
+    assert isinstance(error, JsonPointerConstraintError)
+    assert (error.constraint, error.bound, error.count) == ("MIN_LENGTH", 9, 3)
+    with pytest.raises(JsonPointerConstraintError) as caught:
+        JsonPointerFormat(max_length=1).read(("/" + astral).encode())
+    assert (caught.value.bound, caught.value.count) == (1, 2)
+    # A fragment counts its own text: the astral character is twelve code points of escapes.
+    with pytest.raises(JsonPointerConstraintError) as caught:
+        JsonPointerFormat(form="fragment", max_length=12).read("/%F0%9F%98%80")
+    assert (caught.value.bound, caught.value.count) == (12, 13)
+    # A write counts the code points of the text it would have written.
+    pointer = STANDARD.read("/" + astral * 3)
+    short = JsonPointerFormat(max_length=3)
+    writes: list[Callable[[], str]] = [
+        lambda: short.write(pointer),
+        lambda: short.write_str("/" + astral * 3),
+    ]
+    for write in writes:
+        with pytest.raises(JsonPointerConstraintError) as caught:
+            write()
+        assert (caught.value.constraint, caught.value.bound, caught.value.count) == (
+            "MAX_LENGTH",
+            3,
+            4,
+        )
+    with pytest.raises(JsonPointerConstraintError) as caught:
+        JsonPointerFormat(form="fragment", min_length=40).write(pointer)
+    assert (caught.value.constraint, caught.value.count) == ("MIN_LENGTH", 37)
+    with pytest.raises(JsonPointerConstraintError) as caught:
+        JsonPointerFormat(min_length=5).write_value([astral, astral])
+    assert (caught.value.bound, caught.value.count) == (5, 4)

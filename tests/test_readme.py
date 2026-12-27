@@ -61,7 +61,7 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 28
+    assert stated == 29
     # Each was run: an expression in an ``except`` that was never entered checks nothing.
     assert len(checked) == stated
 
