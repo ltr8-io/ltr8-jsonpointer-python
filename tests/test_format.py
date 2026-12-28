@@ -215,13 +215,29 @@ def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
 
 def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
     secret = "/SECRET~2\U0001f600"
+    short = JsonPointerFormat(max_length=3)
+    short_fragment = JsonPointerFormat(form="fragment", max_length=3)
+    # Each kind of text a caller gives, read and written, refused for each kind of refusal.
     for call in (
         lambda: STANDARD.read(secret),
         lambda: STANDARD.read(secret.encode()),
-        lambda: JsonPointerFormat(max_length=3).read(secret),
+        lambda: STANDARD.read(bytearray(secret.encode())),
+        lambda: STANDARD.read(memoryview(secret.encode())),
+        lambda: STANDARD.read_str(secret),
+        lambda: STANDARD.read_value(secret, _append, _none()),
+        lambda: FRAGMENT.read("/SECRET ~"),
+        lambda: FRAGMENT.read(b"/SECRET%7E2"),
+        lambda: short.read(secret),
+        lambda: short.read(secret.encode()),
+        lambda: short_fragment.read("/SECRET"),
         lambda: STANDARD.write_str(secret),
-        lambda: JsonPointerFormat(max_length=3).write_value(["SECRET"]),
+        lambda: short.write_str("/SECRET"),
+        lambda: short.write(JsonPointer(["SECRET"])),
+        lambda: short.write_value(["SECRET"]),
+        lambda: short_fragment.write(JsonPointer(["SECRET"])),
+        lambda: short_fragment.write_value(["SECRET"]),
         lambda: STANDARD.write_value(["SECRET", LONE]),
+        lambda: FRAGMENT.write_value(["SECRET", LONE]),
     ):
         with pytest.raises(
             (JsonPointerSyntaxError, JsonPointerConstraintError, JsonPointerTextError)
@@ -255,6 +271,110 @@ def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
         4,
         9,
     )
+
+
+# Cases of the hub's suite at version 3 that the runner, a reader of version 2, does not read: a
+# write of tokens under options, refused for a length with the count of the text it would write,
+# and a lone surrogate refused before any length. Each row is the case of that id, the tokens, the
+# options and the answer: the text written, or the constraint and the count, or the reason.
+_WRITES_OF_VERSION_3: list[tuple[str, str, dict[str, int], list[str], object]] = [
+    ("pointer.write-set.3", "text", {"max_length": 12}, ["a" * 12], ("MAX_LENGTH", 13)),
+    ("pointer.write-set.4", "text", {"min_length": 12}, ["a" * 10], ("MIN_LENGTH", 11)),
+    (
+        "pointer.write-set.7",
+        "text",
+        {"max_length": 12, "min_length": 12},
+        ["a" * 10],
+        ("MIN_LENGTH", 11),
+    ),
+    ("pointer.write-set.12", "text", {"max_length": 12}, [""] * 11 + ["a"], ("MAX_LENGTH", 13)),
+    ("pointer.write-empty.2", "text", {"max_length": 0}, [""], ("MAX_LENGTH", 1)),
+    ("pointer.write-empty.3", "text", {"min_length": 1}, [], ("MIN_LENGTH", 0)),
+    ("pointer.write-empty.5", "text", {"max_length": 0, "min_length": 0}, [], ""),
+    ("pointer.write-as-written.4", "text", {"min_length": 13}, ["~/~/~a"], ("MIN_LENGTH", 12)),
+    ("pointer.write-as-written.6", "text", {"max_length": 3}, ["%", ""], "/%/"),
+    ("fragment.write-as-written.6", "fragment", {"max_length": 3}, ["%", ""], ("MAX_LENGTH", 5)),
+    ("fragment.write-as-written.9", "fragment", {"max_length": 4}, [" ~"], ("MAX_LENGTH", 6)),
+    ("fragment.write-as-written.11", "fragment", {"min_length": 5}, [" ~"], "/%20~0"),
+    ("pointer.write-wide.4", "text", {"max_length": 2}, ["\U0001f600"], "/\U0001f600"),
+    ("fragment.write-wide.4", "fragment", {"max_length": 2}, ["\U0001f600"], ("MAX_LENGTH", 13)),
+    ("pointer.write-wide.12", "text", {"min_length": 7}, ["\u00e9"], ("MIN_LENGTH", 2)),
+    ("fragment.write-wide.12", "fragment", {"min_length": 7}, ["\u00e9"], "/%C3%A9"),
+    (
+        "pointer.write-wide.15",
+        "text",
+        {"max_length": 6, "min_length": 6},
+        ["\u00e9", "\u20ac", "\U0001f600"],
+        "/\u00e9/\u20ac/\U0001f600",
+    ),
+    (
+        "fragment.write-wide.15",
+        "fragment",
+        {"max_length": 6, "min_length": 6},
+        ["\u00e9", "\u20ac", "\U0001f600"],
+        ("MAX_LENGTH", 30),
+    ),
+    ("pointer.write-wide.22", "text", {}, ["\U0001f600" * 1024], ("MAX_LENGTH", 1025)),
+    ("fragment.write-wide.16", "fragment", {}, ["\U0001f600" * 700], ("MAX_LENGTH", 8401)),
+    ("pointer-value-first.1", "text", {}, ["a" * 1024 + "\ud800"], "LONE_SURROGATE"),
+    ("pointer-value-first.2", "text", {"max_length": 2}, ["ab\ud800"], "LONE_SURROGATE"),
+    ("pointer-value-first.3", "text", {"max_length": 0}, ["\ud800"], "LONE_SURROGATE"),
+    ("pointer-value-first.4", "text", {"min_length": 12}, ["\udc00"], "LONE_SURROGATE"),
+    (
+        "pointer-value-first.5",
+        "text",
+        {"max_length": 12, "min_length": 12},
+        ["\udc00" * 20],
+        "LONE_SURROGATE",
+    ),
+    (
+        "pointer-value-first.6",
+        "text",
+        {"max_length": 5},
+        ["\U0001f600" * 3, "\udfff"],
+        "LONE_SURROGATE",
+    ),
+    ("pointer-value-first.7", "text", {"max_length": 12}, ["a\ud800"], "LONE_SURROGATE"),
+    ("fragment-value-first.2", "fragment", {"max_length": 2}, ["ab\ud800"], "LONE_SURROGATE"),
+    ("fragment-value-first.4", "fragment", {"min_length": 12}, ["\udc00"], "LONE_SURROGATE"),
+    ("fragment-value-first.7", "fragment", {"max_length": 12}, ["a\ud800"], "LONE_SURROGATE"),
+]
+
+
+@pytest.mark.parametrize(
+    ("form", "options", "tokens", "answer"),
+    [row[1:] for row in _WRITES_OF_VERSION_3],
+    ids=[row[0] for row in _WRITES_OF_VERSION_3],
+)
+def test_a_write_of_tokens_under_options_answers_as_version_3_of_the_suite_states(
+    form: Any, options: dict[str, int], tokens: list[str], answer: object
+) -> None:
+    fmt = JsonPointerFormat(
+        form=form, max_length=options.get("max_length"), min_length=options.get("min_length")
+    )
+    writes: list[Callable[[], str]] = [lambda: fmt.write_value(tokens)]
+    checks = [fmt.is_writable_value(tokens)]
+    if answer != "LONE_SURROGATE":
+        pointer = JsonPointer(tokens)
+        writes.append(lambda: fmt.write(pointer))
+        checks.append(fmt.is_writable(pointer))
+    assert checks == [isinstance(answer, str) and answer != "LONE_SURROGATE"] * len(checks)
+    for write in writes:
+        if answer == "LONE_SURROGATE":
+            with pytest.raises(JsonPointerTextError) as unwritable:
+                write()
+            assert unwritable.value.reason == answer
+        elif isinstance(answer, tuple):
+            with pytest.raises(JsonPointerConstraintError) as length:
+                write()
+            bound = options.get(answer[0].lower(), 1024 if form == "text" else 8192)
+            assert (length.value.constraint, length.value.count, length.value.bound) == (
+                *answer,
+                bound,
+            )
+        else:
+            assert write() == answer
+            assert fmt.read(answer).tokens == tuple(tokens)
 
 
 def test_a_refused_write_answers_nothing_and_a_written_text_reads_back() -> None:

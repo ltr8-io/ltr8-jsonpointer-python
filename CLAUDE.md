@@ -313,6 +313,11 @@ broken.
   `::test_what_a_format_reads_it_writes_but_where_a_bound_judges_the_spelling`). A write is held to
   the format's bounds; `str(pointer)` and `pointer.fragment()` are not
   (`test_pointer.py::test_writing_and_making_are_not_limited`).
+- **A write of tokens under options answers as the hub's suite at version 3 states**, which the
+  reader, of version 2, does not read: refused for a length with the count of the text it would
+  write, in each form, and for a lone surrogate before any length, under each bound
+  (`test_format.py::test_a_write_of_tokens_under_options_answers_as_version_3_of_the_suite_states`,
+  each row a case of the hub's `main` by its id).
 - **A caller binds each type to one read and one write by their type hints alone**
   (`test_format.py::test_a_caller_binds_each_type_by_shape`).
 - **The message of a refusal quotes nothing of the text**, is exactly the one stated, and is the
