@@ -1,4 +1,4 @@
-"""The refusals of a text, and the types of what they carry."""
+"""The refusals of a text and of a value to write, and the types of what they carry."""
 
 from typing import Literal, TypeAlias
 
@@ -6,12 +6,14 @@ from typing import Literal, TypeAlias
 Reason: TypeAlias = Literal["CHARACTER", "PERCENT", "ENCODING", "START", "ESCAPE"]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal["MIN_LENGTH", "MAX_LENGTH"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
+TextReason: TypeAlias = Literal["LONE_SURROGATE"]
 
 
 class JsonPointerParserError(ValueError):
     """
-    Raised by every read that refuses a text. It is always a ``JsonPointerSyntaxError`` or a
-    ``JsonPointerConstraintError``.
+    Raised by the library's refusal of a text, read or written: always a ``JsonPointerSyntaxError``
+    or a ``JsonPointerConstraintError``.
     """
 
 
@@ -57,9 +59,9 @@ class JsonPointerSyntaxError(JsonPointerParserError):
 
 class JsonPointerConstraintError(JsonPointerParserError):
     """
-    Raised when a text's code points are fewer than the ``min_length`` of a parser, or more
-    than its ``max_length``, or than the default maximum where none is set. The text is not
-    malformed and is not read: it has no index.
+    Raised when the code points of a text, read or written, are fewer than the ``min_length`` of
+    a format, or more than its ``max_length``, the default maximum where none is set. The text is
+    not malformed and is not read: it has no index.
 
     Attributes:
         constraint: The option broken, ``'MIN_LENGTH'`` or ``'MAX_LENGTH'``. ``'MAX_LENGTH'`` is
@@ -67,15 +69,46 @@ class JsonPointerConstraintError(JsonPointerParserError):
         bound: The figure the text's length was held to, in code points, an ``int``, for
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
             bound and nothing of the text.
+        count: The code points of the text refused, an ``int``, for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'``: of the range read, or of the text a write would have written.
+            ``None`` for every other constraint. It is a count and nothing of the text.
     """
 
     constraint: Constraint
     bound: int | None
+    count: int | None
 
-    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
-        super().__init__(message, constraint, bound)
+    def __init__(
+        self,
+        message: str,
+        constraint: Constraint,
+        bound: int | None = None,
+        count: int | None = None,
+    ) -> None:
+        super().__init__(message, constraint, bound, count)
         self.constraint = constraint
         self.bound = bound
+        self.count = count
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class JsonPointerTextError(ValueError):
+    """
+    Raised by the library's refusal of a write of tokens that no form spells: a token that holds a
+    lone surrogate, which no UTF-8 encodes. It is no ``JsonPointerParserError``, since no text is
+    refused, and holds nothing of the tokens.
+
+    Attributes:
+        reason: What is wrong with the value: ``'LONE_SURROGATE'``.
+    """
+
+    reason: TextReason
+
+    def __init__(self, message: str, reason: TextReason) -> None:
+        super().__init__(message, reason)
+        self.reason = reason
 
     def __str__(self) -> str:
         return str(self.args[0])

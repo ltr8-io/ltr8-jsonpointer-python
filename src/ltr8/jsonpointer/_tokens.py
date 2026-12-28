@@ -5,7 +5,8 @@ _LARGEST = "9007199254740991"
 
 
 def _check(token: object) -> None:
-    if not isinstance(token, str):
+    # Of the type: ``isinstance`` asks an object's ``__class__``, which it may answer itself.
+    if not issubclass(type(token), str):
         raise TypeError(f"the token must be a str, not {type(token).__name__}")
 
 

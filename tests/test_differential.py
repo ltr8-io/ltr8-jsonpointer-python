@@ -15,14 +15,13 @@ import pytest
 from ltr8.jsonpointer import (
     JsonPointer,
     JsonPointerConstraintError,
-    JsonPointerFragmentParser,
-    JsonPointerParser,
+    JsonPointerFormat,
     JsonPointerSyntaxError,
     array_index,
     is_after_last,
     is_array_index,
 )
-from tests import LONE, reference
+from tests import FRAGMENT, LONE, STANDARD, reference
 from tests.suite_reader import Accepted, Broken, Refused
 from tests.test_conformance_suite import _cases
 
@@ -69,25 +68,23 @@ def _random_texts(pieces: list[str], count: int, seed: int) -> Iterator[str]:
 
 def _check_pointer(text: str) -> None:
     expected = reference.read_pointer(_code_points(text))
-    assert _answer(JsonPointer.parse, text) == expected, repr(text)
-    assert _answer(JsonPointerParser().parse, text) == expected, repr(text)
-    assert JsonPointer.is_valid(text) is (expected[0] == "read"), repr(text)
+    assert _answer(STANDARD.read, text) == expected, repr(text)
+    assert _answer(JsonPointerFormat().read, text) == expected, repr(text)
+    assert STANDARD.is_valid(text) is (expected[0] == "read"), repr(text)
     if expected[0] == "read":
-        pointer = JsonPointer.parse(text)
+        pointer = STANDARD.read(text)
         assert str(pointer) == text == reference.write_pointer(expected[1])
         assert pointer.fragment() == reference.write_fragment(expected[1])
 
 
 def _check_fragment(text: str) -> None:
     expected = reference.read_fragment(_code_points(text))
-    assert _answer(JsonPointer.parse_fragment, text) == expected, repr(text)
-    assert _answer(JsonPointerFragmentParser().parse, text) == expected, repr(text)
-    assert JsonPointer.is_valid_fragment(text) is (expected[0] == "read"), repr(text)
+    assert _answer(FRAGMENT.read, text) == expected, repr(text)
+    assert _answer(JsonPointerFormat(form="fragment").read, text) == expected, repr(text)
+    assert FRAGMENT.is_valid(text) is (expected[0] == "read"), repr(text)
     if expected[0] == "read":
         assert JsonPointer(expected[1]).fragment() == reference.write_fragment(expected[1])
-        assert JsonPointer.parse_fragment(JsonPointer(expected[1]).fragment()) == JsonPointer(
-            expected[1]
-        )
+        assert FRAGMENT.read(JsonPointer(expected[1]).fragment()) == JsonPointer(expected[1])
 
 
 def test_every_text_of_the_pointer_alphabet_to_six_characters() -> None:
@@ -152,8 +149,8 @@ def test_a_part_of_a_larger_text_is_read_as_the_text_alone_is() -> None:
         end = start + len(text)
         larger = before + text + after
         for read, form in (
-            (JsonPointer.parse, reference.read_pointer),
-            (JsonPointer.parse_fragment, reference.read_fragment),
+            (STANDARD.read, reference.read_pointer),
+            (FRAGMENT.read, reference.read_fragment),
         ):
             expected = form(_code_points(text), start)
             assert _answer(read, larger, start, end) == expected, (larger, start, end)
@@ -168,14 +165,14 @@ def test_options_on_random_texts() -> None:
         text = "".join(random_.choice(PIECES) for _ in range(random_.randrange(0, 8)))
         least = random_.choice([None, 0, 1, 3, 8, 20])
         most = random_.choice([None, 0, 1, 3, 8, 20, 1024, 8192])
-        for fmt, parser, form in (
-            ("pointer", JsonPointerParser, reference.read_pointer),
-            ("fragment", JsonPointerFragmentParser, reference.read_fragment),
+        for fmt, made, form in (
+            ("pointer", "text", reference.read_pointer),
+            ("fragment", "fragment", reference.read_fragment),
         ):
             ceiling = reference.DEFAULT[fmt] if most is None else most
             if least is not None and least > ceiling:
                 with pytest.raises(ValueError, match="min_length is above max_length"):
-                    parser(min_length=least, max_length=most)
+                    JsonPointerFormat(form=made, min_length=least, max_length=most)  # type: ignore[arg-type]
                 continue
             options = {
                 name: number
@@ -183,7 +180,8 @@ def test_options_on_random_texts() -> None:
                 if number is not None
             }
             expected = form(_code_points(text), 0, least, most)
-            assert _answer(parser(**options).parse, text) == expected, (text, options)
+            parser = JsonPointerFormat(form=made, **options)  # type: ignore[arg-type]
+            assert _answer(parser.read, text) == expected, (text, options)
             count += 1
     assert count == 63_356
 
@@ -198,7 +196,7 @@ def test_the_length_is_the_code_points_at_each_edge() -> None:
                     if least > most:
                         continue
                     expected = reference.read_pointer(_code_points(text), 0, least, most)
-                    got = _answer(JsonPointerParser(min_length=least, max_length=most).parse, text)
+                    got = _answer(JsonPointerFormat(min_length=least, max_length=most).read, text)
                     assert got == expected, (text, least, most)
 
 
@@ -214,8 +212,8 @@ def test_the_tokens_of_a_pointer_are_written_and_read_back() -> None:
         assert str(pointer) == reference.write_pointer(tokens)
         assert pointer.fragment() == reference.write_fragment(tokens)
         assert pointer.tokens == tokens
-        assert JsonPointer.parse(str(pointer)) == pointer
-        assert JsonPointer.parse_fragment(pointer.fragment()) == pointer
+        assert STANDARD.read(str(pointer)) == pointer
+        assert FRAGMENT.read(pointer.fragment()) == pointer
         if tokens:
             parent = pointer.parent
             assert parent is not None
