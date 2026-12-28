@@ -282,7 +282,11 @@ broken.
   of its own; a subclass's `__release_buffer__` is the one method the host calls
   (`test_subclasses.py`). The form is made a plain `str` by `str.__str__` before it is judged, so
   that no `__eq__` or `__hash__` of a subclass is called
-  (`test_subclasses.py::test_the_form_is_judged_as_the_plain_str_it_holds`).
+  (`test_subclasses.py::test_the_form_is_judged_as_the_plain_str_it_holds`). Tokens, a figure and
+  a token whose `__class__` poses as a `str` or a `bool` are judged by their type
+  (`::test_tokens_that_pose_as_a_str_are_written_as_the_tokens_they_are`,
+  `::test_a_figure_that_poses_as_a_bool_is_the_int_it_is`,
+  `::test_a_token_that_poses_as_a_str_is_refused_with_the_librarys_message`).
 - **A refused read of octets makes a few calls a block, and none a character or an ill-formed
   part** (`test_cost.py`), in each form.
 - **`pos` and `endpos` are held to the text as `re` holds them**, and what stands around a part

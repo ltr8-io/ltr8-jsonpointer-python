@@ -20,6 +20,9 @@ from ltr8.jsonpointer import (
     JsonPointerConstraintError,
     JsonPointerFormat,
     JsonPointerSyntaxError,
+    array_index,
+    is_after_last,
+    is_array_index,
 )
 from tests import FRAGMENT, LONE, STANDARD
 
@@ -317,6 +320,50 @@ def test_octets_that_pose_as_a_str_are_read_as_the_octets_they_are() -> None:
         JsonPointer([posing])
     with pytest.raises(TypeError, match="form must be a str"):
         JsonPointerFormat(form=_Posing(b"text"))  # type: ignore[arg-type]
+
+
+class _TokensPosing(list[str]):
+    """Tokens whose ``__class__`` says they are a ``str``, which ``isinstance`` would believe."""
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        return str
+
+
+class _FigurePosing(int):
+    """A figure whose ``__class__`` says it is a ``bool``, which ``isinstance`` would believe."""
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        return bool
+
+
+def test_tokens_that_pose_as_a_str_are_written_as_the_tokens_they_are() -> None:
+    posing: Any = _TokensPosing(["a", "b c"])
+    assert isinstance(posing, str)
+    assert STANDARD.write_value(posing) == "/a/b c"
+    assert FRAGMENT.write_value(_TokensPosing(["a", "b c"])) == "/a/b%20c"
+    assert STANDARD.is_writable_value(_TokensPosing(["a"]))
+    assert JsonPointer(_TokensPosing(["a", "b c"])) == JsonPointer(["a", "b c"])
+
+
+def test_a_figure_that_poses_as_a_bool_is_the_int_it_is() -> None:
+    most: Any = _FigurePosing(5)
+    least: Any = _FigurePosing(2)
+    assert isinstance(most, bool)
+    fmt = JsonPointerFormat(max_length=most, min_length=least)
+    assert (fmt.max_length, fmt.min_length) == (5, 2)
+    assert type(fmt.max_length) is int
+    assert type(fmt.min_length) is int
+
+
+def test_a_token_that_poses_as_a_str_is_refused_with_the_librarys_message() -> None:
+    # The library's own message, and not the host's of a ``str`` method given what is no ``str``.
+    posing: Any = _Posing(b"1")
+    for question in (is_array_index, array_index, is_after_last):
+        with pytest.raises(TypeError) as caught:
+            question(posing)
+        assert str(caught.value) == "the token must be a str, not _Posing"
 
 
 def test_the_count_of_a_length_refusal_reads_octets_through_the_buffer() -> None:
