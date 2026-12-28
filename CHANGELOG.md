@@ -44,7 +44,10 @@ What it gains:
   counted only for the refusal, and the bound. A write's `syntax`, of `write_str` alone, is handed
   the caller's text; its `length`, of every write, no text; and its `unwritable`, of a caller's
   tokens alone, the reason and nothing of the value. `DEFAULT_READ_REFUSAL` and
-  `DEFAULT_WRITE_REFUSAL` are the library's own.
+  `DEFAULT_WRITE_REFUSAL` are the library's own. Each protocol is shown by the package, as the
+  other public names are, so the signature of `JsonPointerFormat` reads
+  `read_refusal: ltr8.jsonpointer.JsonPointerFormat.ReadRefusal | None`, and a pickle of the class
+  names `ltr8.jsonpointer`.
 - `JsonPointerTextError`, a `ValueError` and no `JsonPointerParserError`, with a `reason` of its
   own, `TextReason`, whose one value is `'LONE_SURROGATE'`: what a write of a caller's tokens
   raises by default where a token holds a lone surrogate, which no form spells.

@@ -343,7 +343,10 @@ broken.
   (`::test_writing_and_making_are_not_limited`). The pickle is of its tokens
   (`::test_repr_pickle_and_copy`).
 - **Every type hint of a public class and function resolves**
-  (`test_surface.py::test_every_type_hint_resolves`). No module has
+  (`test_surface.py::test_every_type_hint_resolves`). Every public class, the protocols nested in
+  `JsonPointerFormat` among them, names the package as its module and is found by it and its
+  qualified name, so that it pickles by reference and the signature names no private module
+  (`::test_every_public_class_names_the_package_and_is_found_by_its_name`). No module has
   `from __future__ import annotations` (`::test_no_module_postpones_its_annotations`).
 - **The wheel holds nothing outside `ltr8/jsonpointer/`** (`scripts/smoke.sh`), and `ltr8` is a
   namespace package (`test_surface.py::test_is_published_in_a_namespace_package`).

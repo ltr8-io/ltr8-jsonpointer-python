@@ -51,11 +51,14 @@ __all__ = [
     "is_array_index",
 ]
 
-# Shown, and pickled, by the name a caller imports it by.
+# Shown, and pickled, by the name a caller imports it by: a nested protocol by the package and its
+# own qualified name, which is unchanged.
 for _public in (
     JsonPointer,
     JsonPointerConstraintError,
     JsonPointerFormat,
+    JsonPointerFormat.ReadRefusal,
+    JsonPointerFormat.WriteRefusal,
     JsonPointerParserError,
     JsonPointerSyntaxError,
     JsonPointerTextError,

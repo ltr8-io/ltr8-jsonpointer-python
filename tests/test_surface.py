@@ -1,5 +1,6 @@
 """What the library publishes, so that a name is added or removed only on purpose."""
 
+import copy
 import inspect
 import pathlib
 import pickle
@@ -154,6 +155,56 @@ def test_is_named_where_a_caller_imports_it() -> None:
     for member in ("tokens", "parent", "child"):
         assert inspect.getdoc(getattr(JsonPointer, member)), member
     assert inspect.getdoc(JsonPointer.fragment)
+
+
+def _public_classes() -> list[type]:
+    """Every class of the surface, and every class nested in one as a public attribute."""
+    found: list[type] = []
+    waiting = [getattr(library, name) for name in library.__all__]
+    while waiting:
+        member = waiting.pop()
+        if not inspect.isclass(member) or member in found:
+            continue
+        found.append(member)
+        waiting += [
+            value
+            for attribute, value in vars(member).items()
+            if not attribute.startswith("_") and inspect.isclass(value)
+        ]
+    return found
+
+
+def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None:
+    classes = _public_classes()
+    assert {cls.__qualname__ for cls in classes if "." in cls.__qualname__} == {
+        "JsonPointerFormat.ReadRefusal",
+        "JsonPointerFormat.WriteRefusal",
+    }
+    for cls in classes:
+        assert cls.__module__ == "ltr8.jsonpointer", cls.__qualname__
+        # The package and the qualified name find the class, so that a pickle by reference and a
+        # copy give it back.
+        found: object = library
+        for part in cls.__qualname__.split("."):
+            found = getattr(found, part)
+        assert found is cls, cls.__qualname__
+        assert pickle.loads(pickle.dumps(cls)) is cls
+        assert copy.copy(cls) is cls
+        assert copy.deepcopy(cls) is cls
+    signature = str(inspect.signature(JsonPointerFormat))
+    assert "_format" not in signature
+    assert "read_refusal: ltr8.jsonpointer.JsonPointerFormat.ReadRefusal | None" in signature
+    assert "write_refusal: ltr8.jsonpointer.JsonPointerFormat.WriteRefusal | None" in signature
+    # The library's own refusals are of private classes, and keep their private module.
+    for constant in (
+        JsonPointerFormat.DEFAULT_READ_REFUSAL,
+        JsonPointerFormat.DEFAULT_WRITE_REFUSAL,
+    ):
+        assert type(constant).__module__ == "ltr8.jsonpointer._format"
+    for protocol in (JsonPointerFormat.ReadRefusal, JsonPointerFormat.WriteRefusal):
+        get_type_hints(protocol)
+        for member in _public(protocol):
+            assert "return" in get_type_hints(getattr(protocol, member)), member
 
 
 def test_every_type_hint_resolves() -> None:
