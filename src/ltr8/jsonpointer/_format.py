@@ -512,7 +512,9 @@ class JsonPointerFormat:
         return given
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, JsonPointerFormat):
+        # Of the type, which is final: ``isinstance`` asks an object's ``__class__``, which it may
+        # answer itself, and such an object has no ``_key``.
+        if type(other) is not JsonPointerFormat:
             return NotImplemented
         return self._key() == other._key()
 

@@ -5,8 +5,8 @@ every port; its patch is this port's own.
 
 ## Unreleased
 
-The parsers become one format, which reads a pointer and writes it, as the Java port's `main` has
-it for ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names.
+The parsers become one format, which reads a pointer and writes it, by the family's rules of a
+format (ltr8-io/ltr8-io-standards#99). Against 1.0.0 it removes released names.
 
 What a caller of 1.0.0 loses:
 

@@ -117,7 +117,9 @@ class JsonPointer:
         return f"JsonPointer({self.tokens!r})"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, JsonPointer):
+        # Of the type, which is final: ``isinstance`` asks an object's ``__class__``, which it may
+        # answer itself, and such an object has no ``_text``.
+        if type(other) is not JsonPointer:
             return NotImplemented
         return self._text == other._text
 

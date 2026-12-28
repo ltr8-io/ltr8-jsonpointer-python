@@ -331,7 +331,9 @@ given. No test of the library holds a clock.
   text, and in octets it counts octets. Octets are read in place: a `memoryview` is taken of them,
   nothing outside the range is copied, the range is decoded once its length is judged, and the view
   is let go before the read answers, so a `bytearray` may be resized after it. A `memoryview` of
-  items wider than a byte, or not of one run, is a `TypeError`. A text that holds a lone surrogate
+  items wider than a byte, or not of one run, is a `TypeError`. A `memoryview` already released
+  raises the host's own `ValueError`, from a read, a quiet read and a check alike: it is the
+  caller's fault, as a wrong type is, and no refusal. A text that holds a lone surrogate
   is refused, for `ENCODING`, and so are octets that are no UTF-8. `JsonPointer("abc")` is a
   `TypeError`, since a `str` is an iterable of `str`: read a text with a format.
 - **A write answers a `str`**, and writes no octets: `.encode()` makes them. A write of a value of

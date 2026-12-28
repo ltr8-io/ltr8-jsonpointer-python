@@ -366,6 +366,41 @@ def test_a_token_that_poses_as_a_str_is_refused_with_the_librarys_message() -> N
         assert str(caught.value) == "the token must be a str, not _Posing"
 
 
+class _FormatPosing:
+    """An object whose ``__class__`` says it is a format, which ``isinstance`` would believe."""
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        return JsonPointerFormat
+
+
+class _PointerPosing:
+    """An object whose ``__class__`` says it is a pointer, which ``isinstance`` would believe."""
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        return JsonPointer
+
+
+@pytest.mark.parametrize(
+    ("real", "posing"),
+    [(STANDARD, _FormatPosing()), (JsonPointer(["a"]), _PointerPosing())],
+    ids=["format", "pointer"],
+)
+def test_an_object_that_poses_as_a_format_or_a_pointer_equals_neither(
+    real: Any, posing: Any
+) -> None:
+    assert isinstance(posing, type(real))
+    # On either side, and by each comparison, the answer is False and nothing is raised.
+    assert not real == posing  # noqa: SIM201 -- the operator itself is asked
+    assert real != posing
+    assert not posing == real  # noqa: SIM201
+    assert posing != real
+    assert hash(real) == hash(real)
+    assert posing not in {real}
+    assert real in {real}
+
+
 def test_the_count_of_a_length_refusal_reads_octets_through_the_buffer() -> None:
     # Handed a subclass's octets, the count is of the code points of the built-in's buffer:
     # ``\xc3\xa9`` is one, where its ``/other`` would be six.

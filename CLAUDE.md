@@ -266,7 +266,9 @@ broken.
   else is a `TypeError`, also from a read whose name begins `try_`
   (`test_reads.py::test_a_text_is_a_str_or_octets`). Octets are read in place and let go before the
   read answers, a refused one too, so that a `bytearray` may be resized after it
-  (`test_format.py::test_octets_are_read_in_place_and_a_bytearray_is_let_go`). The text is
+  (`test_format.py::test_octets_are_read_in_place_and_a_bytearray_is_let_go`). A released
+  `memoryview` raises the host's `ValueError`, from every read
+  (`test_reads.py::test_a_released_memoryview_raises_the_hosts_value_error`). The text is
   positional only, an index is an integer
   (`::test_the_text_is_positional_only_and_an_index_is_an_integer`). A `str` as the list of tokens
   is a `TypeError` (`::test_a_str_is_no_list_of_tokens` and
@@ -286,7 +288,9 @@ broken.
   a token whose `__class__` poses as a `str` or a `bool` are judged by their type
   (`::test_tokens_that_pose_as_a_str_are_written_as_the_tokens_they_are`,
   `::test_a_figure_that_poses_as_a_bool_is_the_int_it_is`,
-  `::test_a_token_that_poses_as_a_str_is_refused_with_the_librarys_message`).
+  `::test_a_token_that_poses_as_a_str_is_refused_with_the_librarys_message`), and an object that
+  poses as a format or a pointer is equal to neither, on either side, and raises nothing
+  (`::test_an_object_that_poses_as_a_format_or_a_pointer_equals_neither`).
 - **A refused read of octets makes a few calls a block, and none a character or an ill-formed
   part** (`test_cost.py`), in each form.
 - **`pos` and `endpos` are held to the text as `re` holds them**, and what stands around a part

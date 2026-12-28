@@ -225,6 +225,15 @@ def test_a_text_is_a_str_or_octets(read: Any) -> None:
 
 
 @pytest.mark.parametrize("read", READS)
+def test_a_released_memoryview_raises_the_hosts_value_error(read: Any) -> None:
+    # A caller's fault, as a wrong type is, from a quiet read and a check too: no refusal.
+    released = memoryview(b"/a")
+    released.release()
+    with pytest.raises(ValueError, match=r"^operation forbidden on released memoryview object$"):
+        read(released)
+
+
+@pytest.mark.parametrize("read", READS)
 def test_the_text_is_positional_only_and_an_index_is_an_integer(read: Any) -> None:
     parameters = inspect.signature(read).parameters
     assert (
