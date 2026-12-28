@@ -374,7 +374,9 @@ given. No test of the library holds a clock.
 - **A subclass is read as the value it holds.** None of the methods of a subclass of `str`, of
   `bytes` or of `bytearray` is run by a read, a write or a check, of a text, a token or the form:
   octets are taken through the buffer of the built-in type, from Python 3.12 too, where a class
-  may give one of its own, and the value holds a plain `str`.
+  may give one of its own, and the value holds a plain `str`. The one exception is the host's: from
+  Python 3.12 it calls a subclass's own `__release_buffer__` when the read lets the octets go, and
+  where that method raises, Python prints "Exception ignored" and the read answers as it would.
 - **A pointer is no collection.** It has no `len`, and the empty pointer is true. Count with
   `len(pointer.tokens)`.
 - **An option is unset where it is `None`, and a 0 is a number.** A `bool` is no number, and neither
