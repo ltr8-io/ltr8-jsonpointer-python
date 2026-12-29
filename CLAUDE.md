@@ -89,11 +89,15 @@ characters. No test alone needs more than 0.25 GB, measured, and a run of all of
   wrong answers in a copy of them, from the sibling checkout `../ltr8-jsonpointer` where that
   holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or
   is of another commit, fails the tests and is never skipped.
-- `LTR8_HUB_JSONPOINTER` names a directory to read in place of `.suite/`, laid out as it is: the
-  hub's `conformance/` and a `PIN` that holds the commit, which is held to `SUITE_PIN` as
-  `.suite/PIN` is. A change to the suite is tried with `SUITE_PIN` moved in the working tree. With
-  it, the hub's `ltr8cases.py plant` shows that the reader finds a fault: give `--out` a directory
-  `conformance/cases` within the one it names.
+- `LTR8_HUB_JSONPOINTER` names another directory of the hub's suite to read the cases of. A git
+  checkout of the hub is held by its own commit: its `HEAD` must be `SUITE_PIN`, nothing under its
+  `conformance/` may differ from that commit, each file compared with the commit's blob so that no
+  index flag or ignore hides a change, and a `PIN` in it is not read. Any other directory is held by
+  its `PIN`, as `.suite/` is. To try a change to the suite before the pin moves, commit it in a
+  clone of the hub, set `SUITE_PIN` to that commit in the working tree alone, uncommitted, and name
+  the clone. With it, the hub's `ltr8cases.py plant` shows that the reader finds a fault: give
+  `--out` a directory `conformance/cases` within one that holds a `PIN` of the pin, and name that
+  directory.
 - `python scripts/measure.py` prints the time and the memory of a read, of a str and of octets, of
   a write, and of the dearest refusal at the greatest lengths, which the README's What a read
   costs states. No test holds a clock.
