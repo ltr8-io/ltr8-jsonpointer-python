@@ -22,8 +22,8 @@ from ltr8.jsonpointer import (
     is_array_index,
 )
 from tests import FRAGMENT, LONE, STANDARD, reference
-from tests.suite_reader import Accepted, Broken, Refused
-from tests.test_conformance_suite import _cases
+from tests.hub.suite import ABSENT, open_hub
+from tests.hub_adapter import ADAPTER
 
 # What a text of a pointer is made of: the separators, the escapes, digits, ASCII and beyond it, a
 # character of each length of UTF-8, and a lone surrogate.
@@ -247,40 +247,41 @@ def test_array_indexes_of_short_tokens_of_every_kind_of_digit() -> None:
 
 def test_the_reference_answers_every_case_of_the_suite_as_the_suite_states_it() -> None:
     # The second reading is itself held to the contract: it answers each case of text, as the cases
-    # state it, before the library is held to it.
+    # state it, before the library is held to it. The cases are read by the shared reader.
+    hub = open_hub(ADAPTER)
+    assert hub.faults == []
     count = 0
-    for case in _cases():
-        if case.text is None or case.format == "array-index":
+    for case in hub.cases:
+        if case.input is None or case.format == "array-index" or case.options_refused:
             continue
+        options = dict(case.options or {})
         read = reference.read_pointer if case.format == "pointer" else reference.read_fragment
         got = read(
-            _code_points(case.text),
-            0,
-            case.options.get("min_length"),
-            case.options.get("max_length"),
+            _code_points(case.input), 0, options.get("min_length"), options.get("max_length")
         )
-        match case.outcome:
-            case Refused(reason, index):
-                assert got == ("refused", reason, index), case.id
-            case Broken(constraint):
-                assert got == ("broken", constraint.upper()), case.id
-            case Accepted(value):
-                assert got == ("read", tuple(value)), case.id
-                written = (
-                    reference.write_pointer
-                    if case.format == "pointer"
-                    else reference.write_fragment
-                )(tuple(value))
-                assert written == case.outcome.written, case.id
-            case _:
-                raise AssertionError(case.id)
+        refused = case.refused
+        if refused is not None and "reason" in refused:
+            assert got == ("refused", refused["reason"], refused["index"]), case.id
+        elif refused is not None:
+            assert got == ("broken", str(refused["constraint"]).upper()), case.id
+        else:
+            assert case.accepted is not ABSENT, case.id
+            assert got == ("read", tuple(case.accepted)), case.id
+            written = (
+                reference.write_pointer if case.format == "pointer" else reference.write_fragment
+            )(tuple(case.accepted))
+            assert written == case.written, case.id
         count += 1
     assert count == 2_687
-    for case in _cases():
-        if case.format == "array-index" and isinstance(case.outcome, Accepted):
-            stated = case.outcome.value
-            assert case.text is not None
-            assert reference.array_index(case.text) == (stated["array_index"], stated.get("value"))
+    tokens = 0
+    for case in hub.cases:
+        if case.format == "array-index":
+            stated = case.accepted
+            assert case.input is not None
+            assert isinstance(stated, dict)
+            assert reference.array_index(case.input) == (stated["array_index"], stated.get("value"))
+            tokens += 1
+    assert tokens == 302
 
 
 def test_a_fault_in_a_long_fragment_of_escapes_is_found_where_the_second_reading_finds_it() -> None:

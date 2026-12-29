@@ -68,6 +68,11 @@ ignore = [
   "PLR2004", # the limits and the octets of UTF-8 are written as the standards write them
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# The suite's reader, the same bytes in every Python port, is linted as ltr8-datetime-python's
+# rules have it, where it is kept.
+"tests/hub/*" = ["PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+
 [tool.mypy]
 strict = true
 files = ["src", "tests"]

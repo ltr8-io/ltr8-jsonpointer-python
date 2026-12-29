@@ -273,10 +273,11 @@ def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
     )
 
 
-# Cases of the hub's suite at version 3 that the runner, a reader of version 2, does not read: a
-# write of tokens under options, refused for a length with the count of the text it would write,
-# and a lone surrogate refused before any length. Each row is the case of that id, the tokens, the
-# options and the answer: the text written, or the constraint and the count, or the reason.
+# Cases of the hub's suite at version 3, which the suite's run asks too, held here by their ids so
+# that the library's own tests hold them without the suite: a write of tokens under options,
+# refused for a length with the count of the text it would write, and a lone surrogate refused
+# before any length. Each row is the case of that id, the tokens, the options and the answer: the
+# text written, or the constraint and the count, or the reason.
 _WRITES_OF_VERSION_3: list[tuple[str, str, dict[str, int], list[str], object]] = [
     ("pointer.write-set.3", "text", {"max_length": 12}, ["a" * 12], ("MAX_LENGTH", 13)),
     ("pointer.write-set.4", "text", {"min_length": 12}, ["a" * 10], ("MIN_LENGTH", 11)),
