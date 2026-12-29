@@ -20,22 +20,26 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from functools import cache, partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 
 from .suite import (
     ABSENT,
     BEGIN,
+    BESIDE_LONE,
     CAPABILITIES_HEADING,
     CONTINUED,
     END,
     FAMILIES_HEADING,
+    LENGTHS_HEADER,
     LIMITS_HEADING,
+    LYING_STR,
     READ_HEADINGS,
-    TABLED_KINDS,
+    TABLED_HEADERS,
     TALLY,
     UNBROKEN_HEADING,
+    WRITER_REASONS_HEADING,
     Adapter,
     Case,
     FormatAdapter,
@@ -44,6 +48,7 @@ from .suite import (
     Outcome,
     Plant,
     cells_of,
+    figure,
     figure_faults,
     file_text,
     hub_root,
@@ -51,6 +56,7 @@ from .suite import (
     leading_names,
     lifted_options,
     marks,
+    names_in,
     on_value,
     open_hub,
     other_readers,
@@ -85,9 +91,10 @@ def run_tool(hub: Hub, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _copy(hub: Hub, out: Path) -> Path:
-    """A copy of the hub's ``conformance/`` and its ``PIN`` under ``out``, as a checkout is."""
+    """A copy of the hub's ``conformance/`` under ``out``, with a ``PIN`` of the adapter's pin, as
+    a fetch leaves one: a git checkout of the hub holds no ``PIN``."""
     shutil.copytree(hub.root / "conformance", out / "conformance")
-    shutil.copyfile(hub.root / "PIN", out / "PIN")
+    (out / "PIN").write_text(hub.adapter.pin + "\n", encoding="ascii")
     return out
 
 
@@ -111,10 +118,13 @@ def _line_of(hub: Hub, select: Callable[[Case], bool]) -> Line:
     return run(hub, figures=False, whole=False)
 
 
-def _held_by(line: Line, failed: set[str], words: tuple[str, ...]) -> list[str]:
-    """What departs from a plant's named hold: a case failed but those named; a case named that
-    passed; a fault of no hold ``words`` names; and no fault of each hold it names."""
-    out = [f"failed, and not named: {i}" for i in sorted(set(line.failed) - failed)]
+def _held_by(
+    line: Line, failed: set[str], words: tuple[str, ...], also: frozenset[str] = frozenset()
+) -> list[str]:
+    """What departs from a plant's named hold: a case failed but those named and those ``also``
+    names, which may fail or pass; a case named that passed; a fault of no hold ``words`` names;
+    and no fault of each hold it names."""
+    out = [f"failed, and not named: {i}" for i in sorted(set(line.failed) - failed - also)]
     out += [f"named, and passed: {i}" for i in sorted(failed - set(line.failed))]
     out += [f"a fault of another hold: {f}" for f in line.faults if not any(w in f for w in words)]
     out += [f"no fault of {w!a}" for w in words if not any(w in f for f in line.faults)]
@@ -328,6 +338,13 @@ _UNBROKEN_DROPPED = r"README\.md: the row of the constraint \S+ no write breaks 
 _WRITER_REASON_DROPPED = r"README\.md: the row of the writer's reason (?P<r>\S+) dropped"
 
 
+def planted_none(note: str) -> bool:
+    """Whether a note of the hub's tool says it planted nothing of a kind, as of a suite with no
+    write ("so none planted") or no file of two cases ("none of that kind planted"): a note, held
+    to nothing, and no plant."""
+    return note.endswith((" so none planted", " none of that kind planted"))
+
+
 def expected_of(hub: Hub, note: str) -> Expected | None:
     """What a plant of the hub's tool asks of the reader, by its note and the hub it is planted
     in. The table of the constraints no write breaks is one the README states only with a row, so
@@ -360,6 +377,16 @@ def expected_of(hub: Hub, note: str) -> Expected | None:
     return expected
 
 
+def _may_fail(hub: Hub, note: str, failed: set[str], words: tuple[str, ...]) -> frozenset[str]:
+    """The case a plant of one case names a fault of the suite in, which may also fail as a case:
+    a ``max_length`` planted beside a value written in more code points than it fails a port that
+    writes it under its options, beside the fault the reader names."""
+    head = note.split(": ", maxsplit=1)[0]
+    if failed or not words or head not in {c.id for c in hub.cases}:
+        return frozenset()
+    return frozenset({head})
+
+
 def _lines_by_id(directory: Path) -> dict[str, tuple[str, str]]:
     """Each case's line of the files of ``directory``, by its id, with its file."""
     out: dict[str, tuple[str, str]] = {}
@@ -379,7 +406,7 @@ def _one_plant(
 ) -> Path:
     """A copy of the suite with the one plant ``note`` names, of the planted files: the README, a
     file, or a case's line in its file, or the line given in its place."""
-    shutil.copytree(original.parent.parent, out, dirs_exist_ok=False)
+    shutil.copytree(original.parent.parent, out, ignore=shutil.ignore_patterns(".git"))
     cases = out / "conformance" / "cases"
     head = note.split(": ", maxsplit=1)[0]
     if head == "README.md" or head.endswith(".json"):
@@ -397,17 +424,39 @@ def _one_plant(
     return out
 
 
-# ── the README's tables, planted ─────────────────────────────────────────────────────────────
+# -- the README's tables, planted ----------------------------------------------------------------
 
-ReadmePlant = tuple[str, list[str], tuple[str, ...], tuple[str, ...] | None]
-"""A plant of the README: what it plants, the README's lines planted, the words of the faults it
-gives, each of which the run holds, and the names one of which every fault holds, where it drops
-or renames a row."""
+
+class ReadmePlant(NamedTuple):
+    """A plant of the README: the table it plants, by its name in ``read_tables``; the README's
+    lines planted; the words of the faults it gives, each of which the run holds; the names one
+    of which every fault holds, where it drops or renames a row, and None where it moves a figure;
+    and the words of a fault a row may give beside them, which names none of them."""
+
+    table: str
+    lines: list[str]
+    words: tuple[str, ...]
+    names: tuple[str, ...] | None
+    also: tuple[str, ...] = ()
+
+
+class ReadTable(NamedTuple):
+    """A table of the README the reader reads: its name, which is its section's heading, and its
+    place among the section's tables where the section has more than one; its section's heading;
+    its head's cells; and the line of each of its rows."""
+
+    name: str
+    heading: str
+    head: list[str]
+    rows: list[int]
+
 
 PLANTED_NAME = "planted_name"
-"""The name a plant gives the one row of a table, in place of its own."""
+"""The name a plant gives a row of a table, in place of its own."""
 
-_NAMED = (*TABLED_KINDS, "writer's reason", "writer's option", "limit", "bound")
+_ALL_FORMATS = "gives it to all"
+"""The words of the fault of a row that gives a name to every format, which a format dropped from
+the tables, or a name added to them, moves."""
 
 
 def _tables(lines: list[str]) -> Iterator[tuple[str, list[str], list[int]]]:
@@ -435,65 +484,189 @@ def _tables(lines: list[str]) -> Iterator[tuple[str, list[str], list[int]]]:
             heading = line[3:]
 
 
+def kind_columns(heading: str, head: list[str]) -> list[tuple[int, str]]:
+    """Each column of a table whose names the reader reads by the kind its header states
+    (``TABLED_HEADERS``), with that kind."""
+    out = []
+    for column, header in enumerate(head):
+        kind = TABLED_HEADERS.get(header)
+        if kind is None or (kind == "format" and column != 0):
+            continue
+        if kind == "reason" and heading == WRITER_REASONS_HEADING:
+            continue
+        out.append((column, kind))
+    return out
+
+
+def read_tables(lines: list[str]) -> list[ReadTable]:
+    """Each table of the README the reader reads: every table of a section it reads by its
+    heading (``READ_HEADINGS``), and every other that has a column of a kind of name."""
+    tables = list(_tables(lines))
+    of_heading = Counter(heading for heading, _, _ in tables)
+    seen: Counter[str] = Counter()
+    out = []
+    for heading, head, rows in tables:
+        seen[heading] += 1
+        name = heading or "the README's head"
+        if of_heading[heading] > 1:
+            name += f", table {seen[heading]}"
+        if heading in READ_HEADINGS or kind_columns(heading, head):
+            out.append(ReadTable(name, heading, head, rows))
+    return out
+
+
+def _moved_figure(cell: str) -> str:
+    """A figure of the README, moved by one of its own unit, as the reader reads it (``figure``):
+    ``16 MiB`` is moved to ``17 MiB``, and ``6,790`` to ``6,791``."""
+    was = figure(cell)
+    assert was is not None, f"{cell!r} is no figure the reader reads"
+    number, _, unit = cell.partition(" ")
+    moved = f"{int(number.replace(',', '')) + 1:,}" + (f" {unit}" if unit else "")
+    assert (figure(moved) or 0) > was, (cell, moved)
+    return moved
+
+
 def _readme_plants(hub: Hub) -> Iterator[ReadmePlant]:
-    """Each table of the README the reader reads, planted: the first row of names dropped, of a
-    table the reader reads by its heading or whose names no other table holds, held to the
-    adapter's listing, a fault of each of its names and every fault naming one; of a table of one
-    row, which a drop would leave a table of no row, its first name renamed ``PLANTED_NAME``,
-    every fault naming one of its names or that; a figure of a capability, a family and the
-    families' total, and a ceiling, moved by one; the version."""
+    """Each table of the README the reader reads (``read_tables``), planted. A table of a section
+    the reader reads by its heading has its first row of names dropped, held to the adapter's
+    listing, a fault of each of its names and every fault naming one; or, of a table of one row,
+    which a drop would leave a table of no row, its first name renamed ``PLANTED_NAME``, every
+    fault naming one of its names or that. A figure of a capability, a family and the families'
+    total, and a ceiling, is moved by one of its unit. Any other table is planted by its own rows:
+    its first row that holds a name no other row of the tables holds as a name of its kind, and
+    whose cells the next row does not continue, is dropped, a fault of each such name and every
+    fault naming a name of the row; where no row holds one, or the table has one row, its first
+    name is renamed, a fault of ``PLANTED_NAME``. The version last."""
     lines = (hub.root / "conformance" / "cases" / "README.md").read_text(encoding="utf-8")
     lines_of = lines.split("\n")
-    tables = list(_tables(lines_of))
-    named: Counter[str] = Counter()
-    for _, _, rows in tables:
-        for at in rows:
-            named.update(set(leading_names(cells_of(lines_of[at])[0])))
+    tables = read_tables(lines_of)
+
+    def cell(at: int, column: int) -> str:
+        cells = cells_of(lines_of[at])
+        return cells[column] if column < len(cells) else ""
+
+    def names_of(table: ReadTable, at: int) -> list[tuple[str, str]]:
+        columns = kind_columns(table.heading, table.head)
+        return [(kind, n) for column, kind in columns for n in leading_names(cell(at, column))]
+
+    named: Counter[tuple[str, str]] = Counter()
+    limits: set[str] = set()
+    for table in tables:
+        for at in table.rows:
+            named.update(names_of(table, at))
+            if table.heading == LIMITS_HEADING and table.head[0] == "Refusal":
+                limits.update(names_in(cell(at, 0)))
+
+    def alone(kind: str, name: str) -> bool:
+        """Whether a name, dropped from its row, is no name of its kind the reader reads: a
+        constraint is read with the options and the limits too."""
+        if named[(kind, name)] != 1:
+            return False
+        return kind != "constraint" or (named[("option", name)] == 0 and name not in limits)
+
+    def continued(at: int) -> bool:
+        """Whether the next row of a table leaves empty a cell this row fills, which the reader
+        reads as this row's, so that a drop would give it to the row before."""
+        if not lines_of[at + 1 : at + 2] or not lines_of[at + 1].startswith("|"):
+            return False
+        return any(not c and cell(at, n) for n, c in enumerate(cells_of(lines_of[at + 1])))
 
     def changed(at: int, line: str) -> list[str]:
         return [*lines_of[:at], line, *lines_of[at + 1 :]]
 
     def moved(at: int, column: int) -> str:
         cells = cells_of(lines_of[at])
-        cells[column] = str(int(cells[column].replace(",", "")) + 1)
+        cells[column] = _moved_figure(cells[column])
         return "| " + " | ".join(cells) + " |"
 
-    for heading, head, rows in tables:
+    def renamed(at: int, column: int, name: str) -> str:
+        cells = cells_of(lines_of[at])
+        cells[column] = cells[column].replace(f"`{name}`", f"`{PLANTED_NAME}`", 1)
+        return "| " + " | ".join(cells) + " |"
+
+    for table in tables:
+        heading, head, rows = table.heading, table.head, table.rows
         if not rows:
             continue
         first = cells_of(lines_of[rows[0]])
         if heading == CAPABILITIES_HEADING:
-            name = leading_names(first[0])[0]
-            yield heading, changed(rows[0], moved(rows[0], 1)), (f"capability {name} marks",), None
+            capability = leading_names(first[0])[:1]
+            if capability:
+                planted = changed(rows[0], moved(rows[0], 1))
+                words = (f"capability {capability[0]} marks",)
+                yield ReadmePlant(table.name, planted, words, None)
         elif heading == FAMILIES_HEADING:
-            total = next(at for at in rows if cells_of(lines_of[at])[0] == "Total")
+            total = [at for at in rows if cells_of(lines_of[at])[0] == "Total"]
             family = re.match(r"\[`([^`]+)`\]", first[0])
-            assert family is not None, first
+            if family is None or not total:
+                continue
             both = changed(rows[0], moved(rows[0], 1))
-            both[total] = moved(total, 1)
-            yield heading, both, (f"the family {family[1]} holds",), None
-            yield heading, changed(total, moved(total, 1)), ("its families' total is",), None
-        elif heading == LIMITS_HEADING and head[0].startswith("`max_length`"):
-            column = len(head) - 1
-            yield heading, changed(rows[0], moved(rows[0], column)), ("not eight times",), None
-        elif heading in READ_HEADINGS or head[0].lower() in _NAMED:
+            both[total[0]] = moved(total[0], 1)
+            yield ReadmePlant(table.name, both, (f"the family {family[1]} holds",), None)
+            planted = changed(total[0], moved(total[0], 1))
+            yield ReadmePlant(table.name, planted, ("its families' total is",), None)
+        elif heading == LIMITS_HEADING and head[0] == LENGTHS_HEADER:
+            planted = changed(rows[0], moved(rows[0], len(head) - 1))
+            yield ReadmePlant(table.name, planted, ("not eight times",), None)
+        elif heading in READ_HEADINGS:
             for at in rows:
-                names = leading_names(cells_of(lines_of[at])[0])
-                if not names or not (heading in READ_HEADINGS or all(named[n] == 1 for n in names)):
+                names = leading_names(cell(at, 0))
+                if not names:
                     continue
+                also = (_ALL_FORMATS,) if any(k == "format" for k, _ in names_of(table, at)) else ()
                 if len(rows) > 1:
                     planted = [*lines_of[:at], *lines_of[at + 1 :]]
-                    yield heading, planted, tuple(names), tuple(names)
+                    yield ReadmePlant(table.name, planted, tuple(names), tuple(names), also)
                 else:
-                    line = lines_of[at].replace(f"`{names[0]}`", f"`{PLANTED_NAME}`", 1)
                     holds = (names[0], PLANTED_NAME)
-                    yield heading, changed(at, line), holds, (*names, PLANTED_NAME)
+                    line = renamed(at, 0, names[0])
+                    yield ReadmePlant(
+                        table.name, changed(at, line), holds, (*names, PLANTED_NAME), also
+                    )
                 break
+        else:
+            held = [at for at in rows if names_of(table, at)]
+            if not held:
+                continue
+            drop = next(
+                (
+                    at
+                    for at in held
+                    if any(alone(k, n) for k, n in names_of(table, at)) and not continued(at)
+                ),
+                None,
+            )
+            at = held[0] if drop is None or len(rows) == 1 else drop
+            pairs = names_of(table, at)
+            of_row = tuple(dict.fromkeys(n for _, n in pairs))
+            allowed = (_ALL_FORMATS,) if any(k == "format" for k, _ in pairs) else ()
+            asked: tuple[str, ...]
+            if at == drop and len(rows) > 1:
+                asked = tuple(dict.fromkeys(n for k, n in pairs if alone(k, n)))
+                planted = [*lines_of[:at], *lines_of[at + 1 :]]
+                yield ReadmePlant(table.name, planted, asked, of_row, allowed)
+            else:
+                kind, name = pairs[0]
+                column = next(
+                    c for c, _ in kind_columns(heading, head) if name in leading_names(cell(at, c))
+                )
+                asked = ((name,) if alone(kind, name) else ()) + (PLANTED_NAME,)
+                line = renamed(at, column, name)
+                yield ReadmePlant(
+                    table.name, changed(at, line), asked, (*of_row, PLANTED_NAME), allowed
+                )
     version = [line.replace("version 3 of", "version 9 of", 1) for line in lines_of]
-    yield "the version", version, ("the suite is of version 9",), None
+    yield ReadmePlant("the version", version, ("the suite is of version 9",), None)
 
 
-# ── the figures, counted from the cases ──────────────────────────────────────────────────────
+def unplanted(hub: Hub, plants: list[ReadmePlant]) -> list[str]:
+    """Each table the reader reads that no plant plants, by its name."""
+    lines = (hub.root / "conformance" / "cases" / "README.md").read_text(encoding="utf-8")
+    planted = {plant.table for plant in plants}
+    return [t.name for t in read_tables(lines.split("\n")) if t.name not in planted]
+
+
+# -- the figures, counted from the cases ---------------------------------------------------------
 
 _WHOLE_OCTETS = (
     "bytes",
@@ -600,7 +773,8 @@ def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None
     sides = fa.continues(text) if text else ("", "")
     continued = ranged and all(sides)
     if text is not None and fa.reads_strings:
-        forms += [("str", False)] + ([("a range of a str", True)] if ranged else [])
+        forms += [("str", False), (LYING_STR, False)]
+        forms += [("a range of a str", True), (BESIDE_LONE, True)] if ranged else []
         forms += [(f"a range of a str {CONTINUED}", True)] if continued else []
     lone = text is not None and any(0xD800 <= ord(c) <= 0xDFFF for c in text)
     if fa.reads_octets and ("octets" in raw or (text is not None and not lone)):
@@ -620,10 +794,14 @@ def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None
             if not of_range or entry.ranged:
                 ask(f"{entry.name}({kind})", of)
     if fa.write_text is not None and text is not None:
-        for name in (fa.write_text.name, fa.write_text.check):
+        entry_text = fa.write_text
+        for name, takes in (
+            (entry_text.name, entry_text.ranged),
+            (entry_text.check, entry_text.check_takes_range),
+        ):
             if name is not None:
                 ask(name, formats)
-                if fa.write_text.ranged and ranged:
+                if takes and ranged:
                     ask(f"{name}(a range of a str)", formats)
     if fmt.listing.writes_by_text and text is not None:
         held = made(text, fa.value)
@@ -715,8 +893,8 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
         result = line()
         text = result.text()
         assert text.startswith(f"the suite of {adapter.pin}: ")
-        for figure in (result.files, result.cases, result.run, result.passed):
-            assert f" {figure} " in text
+        for each in (result.files, result.cases, result.run, result.passed):
+            assert f" {each} " in text
         assert result.run + sum(result.skipped.values()) == result.cases
 
     def test_a_checkout_at_another_commit_or_none_is_a_fault(tmp_path: Path) -> None:
@@ -743,7 +921,9 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
     def test_each_plant_of_the_hub_fails_by_its_hold(kind: str, tmp_path: Path) -> None:
         """Each plant of one kind the hub's tool makes, alone in a copy of the suite carrying the
         pin, fails the reader by the hold its note names: the case it planted, or a fault of that
-        hold, and nothing else."""
+        hold, and nothing else but the case a fault of the suite is named in, which may fail as
+        a case too (``_may_fail``). A note that the tool planted none of a kind is no plant
+        (``planted_none``)."""
         hub = opened()
         cases = hub.root / "conformance" / "cases"
         planted = tmp_path / "planted"
@@ -752,6 +932,8 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
         assert notes, f"the plant of {kind} planted nothing"
         departs: dict[str, list[str]] = {}
         for number, note in enumerate(notes):
+            if planted_none(note):
+                continue
             expected = expected_of(hub, note)
             if expected is None:
                 departs[note] = ["the reader has no hold of this plant"]
@@ -763,42 +945,44 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
             for at, (line, named, stated, what) in enumerate(plants):
                 holds = stated
                 copy = _one_plant(cases, planted, note, tmp_path / f"copy-{number}-{at}", line)
-                shutil.copyfile(hub.root / "PIN", copy / "PIN")
+                (copy / "PIN").write_text(hub.adapter.pin + "\n", encoding="ascii")
                 there = open_hub(adapter, copy)
                 if kind == "answer" and holds == ():
                     holds = _moved_marks(hub, there, note)
                 result = _line_of(there, select)
-                held = _held_by(result, named, holds)
+                held = _held_by(result, named, holds, _may_fail(hub, note, failed, words))
                 if held:
                     departs[f"{note}, {what}"] = held
         assert not departs, departs
 
     def test_each_table_of_the_readme_is_held_both_ways(tmp_path: Path) -> None:
-        """Each table of the README the reader reads, planted alone in a copy, is a fault of the
-        hold that reads it: a row of names dropped is a fault that names it, held to the adapter's
-        listing, and every fault names it but a capability's count that the row moves; a figure
-        moved is a fault of its figure, and of no other hold."""
+        """Each table of the README the reader reads is planted, and each plant, alone in a copy,
+        is a fault of the hold that reads it: a row of names dropped is a fault that names it,
+        held to the adapter's listing, and every fault names it but a capability's count that the
+        row moves; a figure moved is a fault of its figure, and of no other hold."""
         plants = list(_readme_plants(opened()))
-        assert len(plants) > 8, [p[0] for p in plants]
+        missed = unplanted(opened(), plants)
+        assert not missed, [f"the table {name} is read and not planted" for name in missed]
         departs: dict[str, list[str]] = {}
-        for number, (name, lines, words, row) in enumerate(plants):
+        for number, plant in enumerate(plants):
             copy = _copy(opened(), tmp_path / f"copy-{number}")
             readme = copy / "conformance" / "cases" / "README.md"
-            readme.write_text("\n".join(lines), encoding="utf-8")
+            readme.write_text("\n".join(plant.lines), encoding="utf-8")
             faults = _line_of(open_hub(adapter, copy), _none).faults
+            words = plant.words
             held = [f"no fault of {w!a}" for w in words if not any(w in f for f in faults)]
-            if row is not None:
+            if plant.names is not None:
                 held += [
-                    f"a fault that names none of {', '.join(row)}: {f}"
+                    f"a fault that names none of {', '.join(plant.names)}: {f}"
                     for f in faults
-                    if not any(n in f for n in row)
-                    and not (name == "The formats" and "gives it to all" in f)
+                    if not any(n in f for n in plant.names)
+                    and not any(w in f for w in plant.also)
                     and not f.startswith(_CAPABILITY_COUNTS)
                 ]
             else:
                 held += [f"a fault of another hold: {f}" for f in faults if words[0] not in f]
             if held:
-                departs[f"{name}: {words[0]}"] = held
+                departs[f"{plant.table}: {words[0]}"] = held
         assert not departs, departs
 
     def test_each_entry_planted_wrong_fails() -> None:
