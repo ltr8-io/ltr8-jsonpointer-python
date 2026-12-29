@@ -55,7 +55,7 @@ def bug(name: str) -> bool:
     return name in BUGS
 
 
-# ── the refusals ─────────────────────────────────────────────────────────────────────────────
+# -- the refusals --------------------------------------------------------------------------------
 
 
 class MadeError(ValueError):
@@ -97,6 +97,7 @@ class MadeConstraintError(MadeError):
         bound: int | None = None,
         count: int | None = None,
         inclusive: bool | None = None,
+        found: int | None = None,
     ) -> None:
         super().__init__(message, constraint, bound, count)
         self.constraint = constraint
@@ -104,6 +105,13 @@ class MadeConstraintError(MadeError):
         self.count = count
         # Of a ``max`` set as an object, whether the bound itself is admitted.
         self.inclusive = inclusive
+        # Of ``parity``, the last digit of the count found, a figure of the value read or written.
+        self.found = found
+
+
+class IncoherentLengths(ValueError):
+    """A refusal of options of a class of the library's own, a subclass of ``ValueError``, raised
+    under the plant ``options-subclass``."""
 
 
 class MadeLimitError(MadeError):
@@ -178,7 +186,7 @@ class Unnamed:
     reason: str
 
 
-# ── reading ──────────────────────────────────────────────────────────────────────────────────
+# -- reading -------------------------------------------------------------------------------------
 
 
 def _given(text: Any, pos: int, endpos: int) -> tuple[str | bytes, int, int, bool]:
@@ -186,7 +194,8 @@ def _given(text: Any, pos: int, endpos: int) -> tuple[str | bytes, int, int, boo
     clamped as ``re`` clamps it."""
     _SHOWN[0] = text if isinstance(text, str) else bytes(memoryview(text)).decode("latin-1")
     if isinstance(text, str):
-        data: str | bytes = text if not bug("uses-methods") else text.lower()
+        data: str | bytes = text if bug("str-methods") else str.__str__(text)
+        data = data if not bug("uses-methods") else data.lower()
         octets = False
     else:
         if bug("keeps-view") and isinstance(text, bytearray):
@@ -209,7 +218,16 @@ def _given(text: Any, pos: int, endpos: int) -> tuple[str | bytes, int, int, boo
         endpos += 1
     if bug("one-before-start") and pos > 0 and _a_digit(data[pos - 1]):
         pos -= 1
+    # A scan that looks on for a lone surrogate past the range, or before it.
+    if bug("lone-after") and not octets and endpos < size and _lone(data[endpos]):
+        endpos += 1
+    if bug("lone-before") and not octets and pos > 0 and _lone(data[pos - 1]):
+        pos -= 1
     return data, pos, endpos, octets
+
+
+def _lone(unit: str | int) -> bool:
+    return isinstance(unit, str) and 0xD800 <= ord(unit) <= 0xDFFF
 
 
 def _a_digit(unit: str | int) -> bool:
@@ -239,6 +257,13 @@ def _syntax_error(
         message += f": {shown}"
     if bug("leak-char"):
         message += "".join(c for c in shown if not c.isascii())[:1]
+    octets = None if isinstance(text, str) else bytes(memoryview(text))
+    if octets is not None and bug("leak-hex"):
+        message += f" ({octets.hex()})"
+    if octets is not None and bug("leak-hex-escaped"):
+        message += " (" + "".join(f"\\x{o:02x}" for o in octets) + ")"
+    if octets is not None and bug("leak-hex-repr"):
+        message += f" (near {octets[1:4]!r})"
     if bug("message-varies"):
         message += f" ({sum(map(ord, shown)) % 7})"
     near = "".join(c for c in shown if c.isascii())[:2]
@@ -384,6 +409,8 @@ class _Read:
             error = _syntax_error(self.text, reason, index)
             if bug("leak-standard") and self.fmt is type(self.fmt).STANDARD:
                 error.add_note(_SHOWN[0])
+            if bug("leak-hex-spaced") and not isinstance(self.text, str):
+                error.add_note(bytes(memoryview(self.text)).hex(" ").upper())
             if bug("leak-surroundings") and isinstance(self.text, str) and self.pos > 0:
                 error.add_note("before: " + self.text[max(0, self.pos - 4) : self.pos])
             return error
@@ -393,7 +420,8 @@ class _Read:
         pos, endpos = (0, sys.maxsize) if bug("handed-unclamped") else (self.pos, self.endpos)
         fmt = type(self.fmt).STANDARD if bug("handed-fmt") else self.fmt
         if bug("hand-no-text"):
-            return self.refusal.syntax(pos, endpos, fmt, reason, index)  # type: ignore[no-any-return]
+            refused: Exception = self.refusal.syntax(pos, endpos, fmt, reason, index)
+            return refused
         if bug("hand-no-range"):
             return self.refusal.syntax(given, fmt, reason, index)  # type: ignore[no-any-return]
         made = self.refusal.syntax(given, pos, endpos, fmt, reason, index)
@@ -427,6 +455,15 @@ class _Read:
         handed = -bound if bug("max-handed-bound") and inclusive is not None else bound
         handed = -bound if bug("max-handed-int-bound") and inclusive is None else handed
         return self.refusal.bound(  # type: ignore[no-any-return]
+            self.text, self.pos, self.endpos, self.fmt, constraint, handed
+        )
+
+    def found(self, constraint: str, found: int) -> Exception:
+        if self.refusal is None or bug("caller-ignored"):
+            carried = found + 1 if bug("found-figure") else found
+            return MadeConstraintError(constraint, constraint, found=carried)
+        handed = found + 1 if bug("found-handed") else found
+        return self.refusal.found(  # type: ignore[no-any-return]
             self.text, self.pos, self.endpos, self.fmt, constraint, handed
         )
 
@@ -488,6 +525,17 @@ class CountFormat:
             /,
         ) -> Exception: ...
 
+        def found(
+            self,
+            text: Any,
+            pos: int,
+            endpos: int,
+            fmt: "CountFormat",
+            constraint: str,
+            found: int,
+            /,
+        ) -> Exception: ...
+
     class WriteRefusal(Protocol):
         def syntax(
             self, text: str, fmt: "CountFormat", reason: str, index: int, /
@@ -507,6 +555,10 @@ class CountFormat:
             self, text: str, fmt: "CountFormat", limit: str, bound: int, index: int, /
         ) -> Exception: ...
 
+        def found(
+            self, text: str, fmt: "CountFormat", constraint: str, found: int, /
+        ) -> Exception: ...
+
     STANDARD: ClassVar["CountFormat"]
 
     def __init__(
@@ -517,6 +569,7 @@ class CountFormat:
         max_digits: int | None = None,
         max: int | Mapping[str, Any] | None = None,
         allow_plus: bool = False,
+        parity: str | None = None,
         read_refusal: Any = None,
         write_refusal: Any = None,
     ) -> None:
@@ -527,7 +580,11 @@ class CountFormat:
         shortest = 0 if min_length is None else min_length
         skips = bug("caller-skips-options") and read_refusal is not None
         if not skips and (not 1 <= longest <= CEILING or shortest < 0 or shortest > longest):
-            raise (MadeError if bug("options-class") else ValueError)("the lengths admit nothing")
+            if bug("options-class"):
+                raise MadeError("the lengths admit nothing")
+            raise (IncoherentLengths if bug("options-subclass") else ValueError)(
+                "the lengths admit nothing"
+            )
         if max_digits is not None and max_digits < 1:
             raise ValueError("max_digits is below 1")
         inclusive = None
@@ -538,6 +595,9 @@ class CountFormat:
             most = max
         if most is not None and most < 0:
             raise ValueError("max is below 0")
+        if parity not in (None, "even", "odd"):
+            raise ValueError("parity is neither even nor odd")
+        self.parity = parity
         self.min_length, self.max_length = shortest, longest
         self.max_digits, self.allow_plus = max_digits, allow_plus
         self.max: int | None = most
@@ -578,6 +638,8 @@ class CountFormat:
             n > self.max or (n == self.max and self.max_inclusive is False)
         ):
             return read.bound("MAX", self.max, self.max_inclusive)
+        if self.parity is not None and n % 2 != (self.parity == "odd"):
+            return read.found("PARITY", n % 10)
         return n, start
 
     def _read(self, text: Any, pos: int, endpos: int, quiet: bool = False) -> int | None:
@@ -609,6 +671,19 @@ class CountFormat:
         assert n is not None
         return n
 
+    def read_through(
+        self, text: Any, value: Callable[..., T], /, pos: int = 0, endpos: int = sys.maxsize
+    ) -> T:
+        """A read whose value function is handed the text given, its range, and the count."""
+        n = self._read(text, pos, endpos)
+        assert n is not None
+        _, start, end, _ = _given(text, pos, endpos)
+        if bug("handed-copy"):
+            return value(_given(text, pos, endpos)[0][start:end], 0, end - start, n)
+        if bug("handed-range"):
+            return value(text, 0, end - start, n)
+        return value(text, start, end, n)
+
     def read_value(
         self, text: Any, value: Callable[[int], T], /, pos: int = 0, endpos: int = sys.maxsize
     ) -> T:
@@ -621,6 +696,9 @@ class CountFormat:
         assert n is not None
         if bug("value-fn-twice"):
             value(n)
+        if bug("value-fn-more"):
+            more: Callable[..., T] = value
+            return more(n, text)
         return value(n)
 
     def read_end(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> int:
@@ -629,6 +707,14 @@ class CountFormat:
         self._read(text, pos, endpos)
         _, pos, endpos, _ = _given(text, pos, endpos)
         return endpos - pos if bug("end-from-the-range") else endpos
+
+    def read_places(
+        self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize
+    ) -> list[dict[str, int]]:
+        """Where the count read starts and ends, in what it was given, as a list of places."""
+        self._read(text, pos, endpos)
+        _, pos, endpos, _ = _given(text, pos, endpos)
+        return [{"at": pos}, {"at": endpos + (1 if bug("place-item") else 0)}]
 
     def read_str(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> str:
         self._read(text, pos, endpos)
@@ -671,7 +757,13 @@ class CountFormat:
                 self._refuse_write(
                     str(n),
                     lambda r: r.limit(str(n), self._handed_fmt, "RANGE", bound, None),
-                    MadeLimitError("past the limit RANGE", "RANGE", bound, None, count),  # type: ignore[arg-type]
+                    MadeLimitError(
+                        "past the limit RANGE",
+                        "RANGE",
+                        bound,
+                        None,  # type: ignore[arg-type]
+                        count,
+                    ),
                 )
             self._refuse_write(
                 "",
@@ -722,6 +814,17 @@ class CountFormat:
                 lambda r: r.bound(text, self._handed_fmt, "MAX", bound_),
                 MadeConstraintError("MAX", "MAX"),
             )
+        if self.parity is not None and n % 2 != (self.parity == "odd"):
+            if check:
+                return None
+            found = n % 10
+            carried = found + 1 if bug("found-figure-write") else found
+            handed = found + 1 if bug("found-handed-write") else found
+            self._refuse_write(
+                text,
+                lambda r: r.found(text, self._handed_fmt, "PARITY", handed),
+                MadeConstraintError("PARITY", "PARITY", found=carried),
+            )
         if bug("str-subclass"):
             return _Str(text)
         return text
@@ -758,6 +861,8 @@ class CountFormat:
         if isinstance(scanned, Exception):
             if bug("write-str-leak"):
                 scanned.add_note(text)
+            if bug("write-str-first") and scanned.args:
+                scanned.args = (f"{scanned.args[0]} {str.__str__(text)[:1]}", *scanned.args[1:])
             _raise(scanned)
         _, start, end, _ = _given(text, pos, endpos)
         part = text[start:end]
@@ -765,7 +870,13 @@ class CountFormat:
 
     def is_writable_str(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
         refusal = self._write_text_refusal() if bug("check-text-calls-refusal") else None
+        if bug("check-range-ignored"):
+            pos, endpos = 0, sys.maxsize
         return not isinstance(self._scan(text, pos, endpos, refusal), Exception)
+
+    def write_whole(self, text: str, /) -> str:
+        """The write of a text that takes no range, beside a check that takes one."""
+        return self.write_str(text)
 
     def _write_text_refusal(self) -> Any:
         refusal = self._write_refusal
@@ -791,6 +902,9 @@ class CountFormat:
                 self, text: str, pos: int, endpos: int, f: Any, c: str, b: int, i: int
             ) -> Exception:
                 return refusal.limit(text, fmt, c, b, i)  # type: ignore[no-any-return]
+
+            def found(self, text: str, pos: int, endpos: int, f: Any, c: str, n: int) -> Exception:
+                return refusal.found(text, fmt, c, n)  # type: ignore[no-any-return]
 
         return Handed()
 
@@ -886,7 +1000,10 @@ class WordFormat:
         if why is not None:
             message = f"refused for {why.reason}" + (f": {word}" if bug("leak-value") else "")
             message += " of a word" if bug("leak-key") else ""
-            _raise(WordSyntaxError(message, why.reason, why.index))
+            error = WordSyntaxError(message, why.reason, why.index)
+            if bug("leak-value-note"):
+                error.add_note(word)
+            _raise(error)
         return word
 
     def is_writable_value(self, word: str, /) -> bool:
@@ -905,7 +1022,9 @@ def digit_name(digit: int) -> str | Unnamed:
     """The English name of a digit, or why it has none, answered as data."""
     names = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
     if not 0 <= digit <= 9:
-        return Unnamed("RANGE") if not bug("unnamed-mutable") else _Mutable("RANGE", 0)  # type: ignore[return-value]
+        if bug("unnamed-mutable"):
+            return _Mutable("RANGE", 0)  # type: ignore[return-value]
+        return Unnamed("RANGE")
     if bug("name-of-five") and digit == 5:
         return "fiv"
     return names[digit] + ("s" if bug("name") else "")
@@ -928,7 +1047,7 @@ __all__ = [
 ]
 
 
-# ── the made-up hub ──────────────────────────────────────────────────────────────────────────
+# -- the made-up hub -----------------------------------------------------------------------------
 
 from .suite import (  # noqa: E402 - the library above is no part of the reader
     BEGIN,
@@ -939,6 +1058,7 @@ from .suite import (  # noqa: E402 - the library above is no part of the reader
     Counts,
     Difference,
     FormatAdapter,
+    Handed,
     Json,
     Listing,
     Options,
@@ -1335,7 +1455,7 @@ def write_hub(
     return root
 
 
-# ── the adapter ──────────────────────────────────────────────────────────────────────────────
+# -- the adapter ---------------------------------------------------------------------------------
 
 
 def _int(value: Any) -> bool:
@@ -1343,9 +1463,9 @@ def _int(value: Any) -> bool:
 
 
 def _answered(calls: Calls) -> tuple[Any, ...]:
-    def value(n: int) -> tuple[str, int]:
-        calls.append((n,))
-        return ("answered", n)
+    def value(*parts: Any) -> tuple[str, Any]:
+        calls.append(parts)
+        return ("answered", parts[0])
 
     return (value,)
 
@@ -1380,6 +1500,8 @@ def _handed(side: str, method: str, handed: Mapping[str, Any]) -> PortRefusal:
         return PortRefusal("constraint", handed["constraint"], bound=handed["bound"])
     if method == "limit":
         return PortRefusal("limit", handed["limit"], index=handed["index"], bound=handed["bound"])
+    if method == "found":
+        return PortRefusal("constraint", handed["constraint"], figures={"found": handed["found"]})
     return PortRefusal("unwritable", handed["reason"])
 
 
@@ -1387,7 +1509,10 @@ def _refusal(thrown: BaseException) -> PortRefusal | None:
     if isinstance(thrown, MadeSyntaxError):
         return PortRefusal("syntax", thrown.reason, index=thrown.index)
     if isinstance(thrown, MadeConstraintError):
-        figures = {} if thrown.inclusive is None else {"inclusive": thrown.inclusive}
+        figures: dict[str, Any] = (
+            {} if thrown.inclusive is None else {"inclusive": thrown.inclusive}
+        )
+        figures |= {} if thrown.found is None else {"found": thrown.found}
         return PortRefusal(
             "constraint", thrown.constraint, count=thrown.count, bound=thrown.bound, figures=figures
         )
@@ -1422,6 +1547,15 @@ def _bound_of(value: Any) -> bool:
         and _int(value["n"])
         and type(value["inclusive"]) is bool
     )
+
+
+def parity_figures(case: Case, side: str, caller: bool) -> dict[str, Any]:
+    """The figure a refusal for ``parity`` carries, alike on each side and to the caller's: the
+    last digit of the count the case's text or value holds, which no figure of the option gives."""
+    if isinstance(case.value, Mapping):
+        return {"found": case.value["n"] % 10}
+    text = case.input if case.input is not None else (case.octets or b"").decode("ascii")
+    return {"found": int(text) % 10}
 
 
 def _max_figures(value: Any, side: str, caller: bool) -> dict[str, Any]:
@@ -1469,7 +1603,7 @@ def count_format(**changes: Any) -> FormatAdapter:
             Read("read", "raising", answer=lambda v, c: _count_of(v)),
             Read("try_read", "quiet", answer=lambda v, c: _count_of(v)),
             Read("is_valid", "whether"),
-            Read("read_value", "raising", _answered, answer=_through),
+            Read("read_value", "raising", _answered, answer=_through, handed=Handed(1)),
             Read(
                 "read_int",
                 "raising",
@@ -1522,6 +1656,9 @@ def count_format(**changes: Any) -> FormatAdapter:
             "WriteRefusal": "the same",
             "STANDARD": "asked as the format of no option",
             "read_count": "the same as read, asked in its place by a test of a format with none",
+            "read_places": "asked by a test of an answer that is a list of places",
+            "write_whole": "asked by a test of a write that takes no range",
+            "read_through": "asked by a test of what a value function is handed",
         },
     )
     return FormatAdapter(**{**made.__dict__, **changes})
@@ -1621,6 +1758,7 @@ def adapter(root: Path, **changes: Any) -> Adapter:
             "label": "name",
             "ceiling": "bound",
             "inclusive": "figure",
+            "found": "figure",
         },
         own={"words": lambda case: case.format == "word"},
         differences={
