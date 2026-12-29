@@ -198,13 +198,17 @@ code points, and is counted only for the refusal.
 ## Conformance to RFC 6901
 
 The library answers every case of the project's conformance suite, kept at the hub, at the commit
-its file `SUITE_PIN` names: 3,903 cases of 19 files. It runs all 3,903 and skips none: the 522 cases
-of `octets`, the 122 of a text that holds a lone surrogate, as a `str` can, and the 16 of a token to
-write that holds one. Each case is asked of every read of the format made with its options, and of
-the constant where it has none: of a pointer, of the text as given and of a value folded from its
-tokens, raising and quiet, and the check; of a range of a larger text; and of the UTF-8 of each
-text a `str` holds, as a `bytearray`. Each text read is written back by every write, and read
-again.
+its file `SUITE_PIN` names: 4,031 cases of 19 files, written to version 3 of the case format. It
+runs all 4,031 and skips none: the 522 cases of `octets`, the 136 of a lone surrogate, as a `str`
+can hold one, 30 of them a token to write that holds one, and the 506 that write a value, 108 of
+them under options and 85 refused. Every refusal for a length is held to its count and its bound,
+the 148 that state a count among them. Each case is asked of the format made with its options, of
+the constant where it has none, and of one made with refusals of the caller's own: of every read,
+of a pointer, of the text as given and of a value folded from its tokens, raising and quiet, and
+the check; of a range of a larger text; of the text's UTF-8 as `bytes`, a `bytearray` and a
+`memoryview`; of the write of the text as given; and of every write and its check. Each text read
+is written by every write, and read back. The 302 cases of `array-index` are asked of
+`is_array_index`, `is_after_last` and `array_index`.
 
 ## The limits
 
