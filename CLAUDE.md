@@ -167,9 +167,9 @@ broken.
   `tests/hub_adapter.py` is this port's adapter of it, the one file that names the library. The
   count of each file and each capability is asserted, and the capabilities, the README's tables,
   its own sections and the spellings out of bounds are held to the adapter's listing both ways
-  (`test_hub_suite.py::test_the_suite_passes`). Each case is asked of every read of the format of
-  no option, of the standard format and of one made with the reader's caller refusals, in each form
-  of a text and of octets, of every write and every check, and each figure of the run is the
+  (`test_hub_suite.py::test_the_suite_passes`). Each case is asked of every read of the format the
+  case's options make, of the standard format where they set none, and of the format made with the
+  reader's caller refusals, in each form of a text and of octets, of every write and every check, and each figure of the run is the
   adapter's exactly, and held to a count of the case files
   (`::test_the_figures_are_counted_from_the_cases`). Of each accepted case the adapter asks the
   pointer made of its tokens, its parent and the parent's child, and of a fragment the pointer read

@@ -37,6 +37,7 @@ from tests.hub.suite import (
     Shape,
     Write,
     WriteText,
+    holds_lone_surrogate,
     recorded,
 )
 
@@ -114,11 +115,12 @@ def _fields(value: Any) -> Json:
 
 def _value(tokens: Json) -> Any:
     """The library's pointer of a case's tokens: None where a token holds a lone surrogate, which
-    a ``JsonPointer`` cannot hold, and which ``write_value`` alone is then asked of."""
-    try:
-        return JsonPointer(tokens)
-    except ValueError:
+    a ``JsonPointer`` cannot hold, and which ``write_value`` alone is then asked of. Any other
+    refusal to make the pointer is the library's fault, and raises, so that it fails the case and
+    is not counted as a write declined."""
+    if _tokens(tokens) and any(holds_lone_surrogate(token) for token in tokens):
         return None
+    return JsonPointer(tokens)
 
 
 def _pointer_text(tokens: list[str]) -> str:
@@ -349,8 +351,12 @@ def _index_of(case: Case) -> list[str]:
     value = recorded(array_index, token)
     if value is not None:
         answered["value"] = value
-    if answered != case.accepted:
-        return [f"the token is answered {answered!a}, and not {case.accepted!a}"]
+    # ``==`` takes ``1`` for ``True`` and ``5.0`` for ``5``, so each answer is held to its type as
+    # well: the case's JSON gives a ``bool`` of ``array_index`` and ``after_last``, and an ``int``
+    # of ``value``, which is what each function answers.
+    stated = case.accepted
+    if answered != stated or any(type(answered[key]) is not type(stated[key]) for key in stated):
+        return [f"the token is answered {answered!a}, and not {stated!a}"]
     return []
 
 

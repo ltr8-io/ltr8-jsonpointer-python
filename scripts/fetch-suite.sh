@@ -4,7 +4,7 @@
 # .suite/conformance/, and that commit as .suite/PIN, which the reader (tests/hub/suite.py) holds
 # to the pin its adapter states (tests/hub_adapter.py).
 #
-# The files come from the sibling checkout ../ltr8-datetime when it holds the commit, read from
+# The files come from the sibling checkout ../ltr8-jsonpointer when it holds the commit, read from
 # the commit and never from its working tree, and otherwise from GitHub, with no token. A .suite/
 # already at the pin is left alone; any other is replaced whole. On failure the .suite/ there was
 # stays as it was, and nothing half-fetched is left.

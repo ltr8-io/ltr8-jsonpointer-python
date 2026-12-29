@@ -99,13 +99,16 @@ def test_the_parent_and_the_child() -> None:
 
 
 def test_writing_and_making_are_not_limited() -> None:
-    tokens = ["\U000000e9" * 100] * 100
+    # Past the greatest max_length of either form, 65,536 of a fragment: 70,700 code points of a
+    # pointer's text, and 420,700 of its fragment.
+    tokens = ["\U000000e9" * 100] * 700
     pointer = JsonPointer(tokens)
-    assert len(str(pointer)) > 8192
+    assert len(str(pointer)) == 70_700
     assert pointer.tokens == tuple(tokens)
-    assert len(pointer.fragment()) > 8192 * 2
+    assert len(pointer.fragment()) == 420_700
     assert STANDARD.try_read(str(pointer)) is None
     assert JsonPointerFormat(max_length=8192).try_read(str(pointer)) is None
+    assert JsonPointerFormat(form="fragment", max_length=65536).try_read(pointer.fragment()) is None
     assert pointer.parent is not None
     assert pointer.parent.child(tokens[0]) == pointer
 
