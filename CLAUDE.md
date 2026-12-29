@@ -85,12 +85,15 @@ characters. No test alone needs more than 0.25 GB, measured, and a run of all of
 
 - The tests run against `src/`, with nothing installed. `scripts/smoke.sh` takes the one wheel in
   `dist/`, so `dist/` holds only what the build just left there.
-- `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-jsonpointer` where
-  that holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or
+- `scripts/fetch-suite.sh` takes the hub's `conformance/`, its cases and the tools that plant
+  wrong answers in a copy of them, from the sibling checkout `../ltr8-jsonpointer` where that
+  holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or
   is of another commit, fails the tests and is never skipped.
-- `LTR8_HUB_JSONPOINTER` names another checkout of the hub to read the cases of, so that a change to
-  the suite is tried before the pin moves. With it, the hub's `ltr8cases.py plant` shows that the
-  reader finds a fault: give `--out` a directory `conformance/cases` within the one it names.
+- `LTR8_HUB_JSONPOINTER` names a directory to read in place of `.suite/`, laid out as it is: the
+  hub's `conformance/` and a `PIN` that holds the commit, which is held to `SUITE_PIN` as
+  `.suite/PIN` is. A change to the suite is tried with `SUITE_PIN` moved in the working tree. With
+  it, the hub's `ltr8cases.py plant` shows that the reader finds a fault: give `--out` a directory
+  `conformance/cases` within the one it names.
 - `python scripts/measure.py` prints the time and the memory of a read, of a str and of octets, of
   a write, and of the dearest refusal at the greatest lengths, which the README's What a read
   costs states. No test holds a clock.
@@ -157,36 +160,41 @@ owner's GitHub no-reply address.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 3,903 at the pin, all run and none skipped,
-  with the count of each file asserted (`test_conformance_suite.py::test_answers_every_case` and
-  `::test_asks_every_case_there_is`). Each is asked of every read of the format made with its
-  options, and of the constant where it has none, raising and quiet, and the check; of a range of a
-  larger text, quiet too; of the UTF-8 of each text a `str` holds, whole and in larger octets; of a
-  format whose read refusal is the caller's, held to be handed the very text, the range and the
-  format; each text written as given under the case's options; and each text read of every write
-  and read again (`::test_asks_the_writer_of_every_accepted_case_of_text`). Every write of a pointer
-  read, of its tokens and of its text is asked of the format of all the case's options, and of one
-  whose write refusal is the caller's: the case's text where its length is within them, and
-  otherwise refused for the bound it breaks. A case of a value, which holds no options, is written
-  by the format of the greatest bound, and the format of no option is held to write it where it
-  is within the default maximum and to refuse it otherwise. A case is never changed to fit the
-  port.
-- **A length refusal's count and bound are compared exactly**, of every read and every write: the
-  code points of the range read, each ill-formed part of UTF-8 one, or of the text a write would
-  have written, and the case's figure or the form's default. A count or a bound planted one more or
-  one less in the library's refusal of a read and of a write fails the runner (in
-  `test_conformance_suite.py`,
-  `::test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written`).
+- **Every case of the suite is asked, and passes**: 4,031 at the pin, of version 3 of the case
+  format, every one run and none skipped: the 522 of `octets`, the 136 of `lone_surrogates`, 30 of
+  them of `LONE_SURROGATE`, the 108 of `write_options`, the 85 of `write_reasons`, and the 148 of
+  `count`. The suite's reader is `tests/hub/`, the same bytes in every Python port, and
+  `tests/hub_adapter.py` is this port's adapter of it, the one file that names the library. The
+  count of each file and each capability is asserted, and the capabilities, the README's tables,
+  its own sections and the spellings out of bounds are held to the adapter's listing both ways
+  (`test_hub_suite.py::test_the_suite_passes`). Each case is asked of every read of the format the
+  case's options make, of the standard format where they set none, and of the format made with the
+  reader's caller refusals, in each form of a text and of octets, of every write and every check, and each figure of the run is the
+  adapter's exactly, and held to a count of the case files
+  (`::test_the_figures_are_counted_from_the_cases`). Of each accepted case the adapter asks the
+  pointer made of its tokens, its parent and the parent's child, and of a fragment the pointer read
+  against the pointer made, as the hub's README asks of every accepted case; and of each case of
+  `array-index` the three functions of a token. A case is never changed to fit the port. A refusal
+  is compared exactly, its kind, its reason or constraint, its index, its count and its bound, of a
+  read and of a write, and holds nothing of the caller's text, its surroundings in a range, or its
+  octets; the whole text is named as a part a refusal must not hold, so that a text of one or two
+  code points is held too, where moving its letters and digits gives the same refusal.
+- **The run's notes list first, under `NOT HELD:`, what the adapter claims and no reader can
+  hold**: the sections stated as asking a port nothing; the values `write` declines, 15 of each
+  form, whose token holds a lone surrogate, which no `JsonPointer` holds, so `write_value` alone is
+  asked of them; and the parts of the input named, with the reads in which they cannot be moved
+  and held.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
-  (`test_conformance_suite.py::test_a_suite_that_is_not_fetched_fails` and
-  `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
-  cases fails it, in each member a case can state and in the last case of each file
-  (`::test_finds_a_wrong_reason_and_a_wrong_index` and the tests after it, and
-  `::test_a_wrong_answer_in_a_copy_of_each_file_fails_that_case_alone`).
-- **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`). A `refused`
-  that carries a `value` is a fault here, and so is a case that writes a value and holds options
-  (`::test_a_value_is_read_with_no_options_and_a_text_with_them`). `suite_reader.py` knows nothing
-  of JSON Pointers, so that another port can take it.
+  (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and
+  `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and
+  each table of the README planted, fails the reader alone by the hold it names
+  (`::test_each_plant_of_the_hub_fails_by_its_hold`,
+  `::test_each_table_of_the_readme_is_held_both_ways`). So does an answer planted in the library:
+  each entry point answered wrong, or left out, fails the first case that asks it
+  (`::test_each_entry_planted_wrong_fails`, `::test_each_entry_left_out_fails`).
+- **The suite's reader passes over nothing it does not know**: `tests/hub/test_reader.py` runs it
+  over a made-up library and hub (`tests/hub/made_up.py`), each of whose plants fails by the hold
+  that catches it. The reader knows nothing of JSON Pointers, so that another port can take it.
 - **A possessive group does not go back on CPython 3.11.0 to 3.11.4**: a fault of those versions has
   `(?:[a/]++|%[0-9A-F]{2})*+` read `%//` to its end. The pattern of a fragment writes the two
   digits out, and is held to a plain one over short texts on each Python
@@ -195,11 +203,7 @@ broken.
 - **A refusal of a fragment holds nothing of the text in its `__context__`**, for every reason
   (`test_refusals.py::test_a_refusal_of_every_reason_has_no_context_that_holds_the_text`).
 - **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
-  `test_conformance_suite.py::test_no_test_skips_and_one_that_does_fails`). A wrong answer planted
-  in a case fails exactly the checks it should, no more or fewer
-  (`::test_finds_a_wrong_reason_and_a_wrong_index` and the tests after it), and a library that is
-  wrong in what no case plants is found too
-  (`::test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches`).
+  `tests/hub/test_reader.py::test_no_test_is_skipped`).
 - **The library agrees with a second reading** that shares no code with it, hand-coded from the
   contract and Table 3-7 of the Unicode Standard, over every short text of a small alphabet, over
   random texts, with options and with a range (`test_differential.py`). The index of a fault in a
@@ -321,8 +325,8 @@ broken.
   `::test_what_a_format_reads_it_writes_but_where_a_bound_judges_the_spelling`). A write is held to
   the format's bounds; `str(pointer)` and `pointer.fragment()` are not
   (`test_pointer.py::test_writing_and_making_are_not_limited`).
-- **A write of tokens under options answers as the hub's suite at version 3 states**, which the
-  reader, of version 2, does not read: refused for a length with the count of the text it would
+- **A write of tokens under options answers as the hub's suite at version 3 states**, held here
+  without the suite as well as by it: refused for a length with the count of the text it would
   write, in each form, and for a lone surrogate before any length, under each bound
   (`test_format.py::test_a_write_of_tokens_under_options_answers_as_version_3_of_the_suite_states`,
   each row a case of the hub's `main` by its id).

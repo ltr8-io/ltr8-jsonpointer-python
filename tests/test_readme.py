@@ -15,6 +15,7 @@ import pytest
 import ltr8.jsonpointer as library
 from ltr8.jsonpointer import JsonPointerFormat
 from tests import STANDARD
+from tests.hub_adapter import ADAPTER
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 # The prose as one line, which is wrapped.
@@ -74,10 +75,14 @@ def test_names_every_public_name() -> None:
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A JSON Pointer | 1,024 | 8,192 |" in PROSE
     assert "| A JSON Pointer as a URI fragment | 8,192 | 65,536 |" in PROSE
-    assert "3,903 cases of 19 files" in PROSE
-    assert "the 522 cases of `octets`, the 122 of a text that holds a lone surrogate" in PROSE
-    assert "and the 16 of a token to write that holds one" in PROSE
-    assert "It runs all 3,903 and skips none" in PROSE
+    assert "4,031 cases of 19 files, written to version 3 of the case format" in PROSE
+    assert "runs all 4,031 and skips none: the 522 cases of `octets`, the 136 of a lone" in PROSE
+    assert "30 of them a token to write that holds one, and the 506 that write a value" in PROSE
+    assert "108 of them under options and 85 refused" in PROSE
+    assert "the 148 that state a count among them" in PROSE
+    assert "The 302 cases of `array-index`" in PROSE
+    # The figure is the one the suite's run is held to.
+    assert ADAPTER.counts.run == 4_031
     # The figures are those the library holds.
     assert JsonPointerFormat(max_length=8192).max_length == 8192
     assert JsonPointerFormat(form="fragment", max_length=65536).max_length == 65536
