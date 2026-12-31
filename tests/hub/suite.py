@@ -198,6 +198,13 @@ What the reader does not hold, its stated limits:
   of integers, or a run of three or more in hexadecimal as hold 4 spells it, and not otherwise:
   not in base64 or another encoding, not in hexadecimal by another separator or in a run of one or
   two octets, and not as decimal figures.
+- A figure the reader holds a refusal to, its bound among those the case and the adapter give and
+  its count where the case states it, holds nothing of the input where the refusal's ``repr``
+  spells it as the integer of ``args`` it is (``figure_spans``): a whole text or a window of the
+  input wholly within that spelling is held by no hold, though its digits are the input's, and
+  found anywhere else, or within a figure the reader does not expect, it is held
+  (``test_a_figure_the_reader_expects_is_the_library_s_own_where_it_is_carried``). A refusal whose
+  ``repr`` is not the host's of its ``args`` has no such place, and nothing in it is set aside so.
 - The library's own wording is told by reading or writing again: a text the refusal's words hold
   is no leak where the text and the text with its digits and letters moved are refused by the
   library alike in every string the refusal holds, its message, ``repr``, arguments, notes and
@@ -2970,9 +2977,19 @@ def input_of(hub: Hub, case: Case, port: PortRefusal, source: Source) -> Input:
 
 
 def _words_faults(
-    what: str, words: str, given: Input, invariant: bool, proved: bool = False
+    what: str,
+    words: str,
+    given: Input,
+    invariant: bool,
+    proved: bool = False,
+    spans: tuple[tuple[int, int], ...] | None = None,
 ) -> list[str]:
+    """What words hold of the input. Where ``spans`` is given, the words are a ``repr`` and the
+    spans are where it spells the figures the reader expects of the refusal (``figure_spans``):
+    a whole text found wholly within one is the library's own, and found anywhere else is held,
+    a figure the refusal may write or not."""
     faults = []
+    figures = given.figures if spans is None else frozenset()
     for character in sorted(given.characters):
         escape = ascii(character)[1:-1]
         if (character in words or escape in words) and character not in given.stated:
@@ -2980,7 +2997,7 @@ def _words_faults(
             break
     for text, as_ in given.wholes:
         forms = {text, ascii(text)[1:-1], repr(text)[1:-1]}
-        if not any(form in words for form in forms) or text in given.figures:
+        if not any(found_outside(words, form, spans or ()) for form in forms) or text in figures:
             continue
         if text in given.worded and proved:
             continue
@@ -2990,6 +3007,47 @@ def _words_faults(
     if given.runs and _hex_spelt(words, given):
         faults.append(f"{what} holds a run of the input's octets in hexadecimal")
     return faults
+
+
+def found_outside(words: str, part: str, spans: tuple[tuple[int, int], ...]) -> bool:
+    """Whether ``part`` occurs in ``words`` other than wholly within one of ``spans``."""
+    at = words.find(part)
+    while at >= 0:
+        if not any(start <= at and at + len(part) <= end for start, end in spans):
+            return True
+        at = words.find(part, at + 1)
+    return False
+
+
+def figure_spans(
+    thrown: BaseException, port: PortRefusal, expected: Any
+) -> tuple[tuple[int, int], ...] | None:
+    """Where the refusal's ``repr`` spells the figures the reader holds it to: its bound, where it
+    is one of those ``expected`` states, and its count, where ``expected`` states that count. Each
+    is an integer of ``args``, as many of them as the refusal carries such figures, the first of
+    each from the left. None where nothing is expected of it, or its ``repr`` is not the host's
+    of its ``args``, so that no place of a figure is known."""
+    if expected is None:
+        return None
+    args = thrown.args
+    parts = [repr(arg) for arg in args]
+    name = type(thrown).__name__
+    if repr(thrown) != f"{name}({', '.join(parts)})":
+        return None
+    carried: list[int] = []
+    if type(port.bound) is int and expected.bounds is not None and port.bound in expected.bounds:
+        carried.append(port.bound)
+    rule = expected.count
+    if rule[0] == "is" and type(port.count) is int and port.count == rule[1]:
+        carried.append(port.count)
+    spans: list[tuple[int, int]] = []
+    at = len(name) + 1
+    for arg, part in zip(args, parts, strict=True):
+        if type(arg) is int and arg in carried:
+            carried.remove(arg)
+            spans.append((at, at + len(part)))
+        at += len(part) + 2
+    return tuple(spans)
 
 
 _HEX_SPACED = re.compile(r"(?<![0-9a-wyz])[0-9a-f]{2}(?:[ :._-][0-9a-f]{2}){2,}(?![0-9A-Za-z])")
@@ -3214,6 +3272,18 @@ _PRINTABLE = frozenset(chr(c) for c in range(0x20, 0x7F))
 _UNMOVED = frozenset(c for c in _PRINTABLE if not c.isalnum())
 
 
+def windows_outside(words: str, spans: tuple[tuple[int, int], ...]) -> frozenset[str]:
+    """The windows ``punctuated_windows`` gives, each where it lies other than wholly within one
+    of ``spans``."""
+    every = punctuated_windows(words)
+    return frozenset(
+        words[at : at + 3]
+        for at in range(len(words) - 2)
+        if words[at : at + 3] in every
+        and not any(start <= at and at + 3 <= end for start, end in spans)
+    )
+
+
 @lru_cache(maxsize=1 << 16)
 def punctuated_windows(words: str) -> frozenset[str]:
     """Each window of three code points of ``words`` that is printable ASCII and holds a
@@ -3234,13 +3304,15 @@ def note_windows(
     texts: Sequence[str],
     gave: Sequence[str],
     learnt: set[str] | None = None,
+    spans: tuple[tuple[int, int], ...] = (),
 ) -> None:
     """Notes of a refusal's words each window ``punctuated_windows`` gives: one the input's
     ``texts`` hold is noted as a copy, and one that nothing the caller ``gave`` holds is the
     library's own wording, or is added to ``learnt`` where that is given. The run judges the
     copies when every case is read (``window_faults``): a window is the library's own where a
-    refusal of a text without it holds it, and the input's otherwise."""
-    for window in punctuated_windows(words):
+    refusal of a text without it holds it, and the input's otherwise. A window wholly within
+    ``spans``, a figure the reader expects of the refusal where it is carried, is noted of none."""
+    for window in windows_outside(words, spans) if spans else punctuated_windows(words):
         if window in TALLY.own:
             continue
         if not any(window in text for text in texts):
@@ -3295,6 +3367,7 @@ def leak_faults(
     source: Source,
     again: Callable[[], Outcome | None] = lambda: None,
     causes: tuple[BaseException, ...] = (),
+    expected: Any = None,
 ) -> list[str]:
     """What the library's refusal holds of the input, each a fault: its message and ``repr``, of
     words that hold a character of the input outside printable ASCII or a whole text of it; and
@@ -3302,8 +3375,11 @@ def leak_faults(
     own objects, octets or integers of the input, or words as the message's; a member the adapter
     lists not, or of another kind; a ``__context__``; a ``__cause__`` that is no refusal of the
     library, or that holds what this may not; and a message that changes where the text is
-    altered and the refusal is not."""
+    altered and the refusal is not. A figure the reader holds the refusal to (``expected``), in
+    its ``repr`` where it is carried as that figure, holds nothing of the input
+    (``figure_spans``)."""
     faults: list[str] = []
+    spans = figure_spans(thrown, port, expected)
 
     def said(what: str) -> None:
         faults.append(f"{name}'s refusal {what}")
@@ -3332,9 +3408,10 @@ def leak_faults(
     texts = [text for text, _ in source.texts]
     texts += [octets.decode("latin-1") for octets in source.octets]
     gave = gave_texts(source)
-    for what, words in (("message", message), ("repr", repr(thrown))):
-        for fault in _words_faults(what, words, given, invariant, True):
-            said(fault)
+    for fault in _words_faults("message", message, given, invariant, True):
+        said(fault)
+    for fault in _words_faults("repr", repr(thrown), given, invariant, True, spans):
+        said(fault)
     # Every string the refusal holds, as ``wording_of`` gives them, for ``note_windows``.
     strings = [("message", message), ("repr", repr(thrown))]
     for at, held in enumerate(thrown.args):
@@ -3369,8 +3446,9 @@ def leak_faults(
     # The library's own words are learnt only of a refusal that holds no three code points of the
     # input, so that a window a copy runs into is not learnt as its own.
     learnt: set[str] = set()
-    for what, words in strings:
-        note_windows(case.id, f"{name}'s refusal {what}", words, texts, gave, learnt)
+    for at, (what, words) in enumerate(strings):
+        shown = spans if at == 1 and spans else ()
+        note_windows(case.id, f"{name}'s refusal {what}", words, texts, gave, learnt, shown)
     if learnt:
         runs = {text[at : at + 3] for text in texts for at in range(len(text) - 2)}
         if not any(w[at : at + 3] in runs for _, w in strings for at in range(len(w) - 2)):
@@ -4318,7 +4396,7 @@ def _refused_with(
 
         worded, wording = _read_worded(hub, fa, case.input, thrown, plain)
         source = replace(source, worded=worded, wording=wording)
-    out += leak_faults(hub, fa, case, name, thrown, port, source, again)
+    out += leak_faults(hub, fa, case, name, thrown, port, source, again, expected=expected)
     if first:
         out += hidden_part_faults(hub, fa, case, name, thrown, port, read_of)
         if fa.reads_strings:
@@ -4667,7 +4745,7 @@ def _judge_write(
     worded = _worded(hub, fa, thrown, fields, texts, rewrite)
     wording = frozenset(held for _, held in wording_of(thrown)[2:]) if worded else frozenset()
     source = Source(tuple(wholes), (), tuple(objects), worded, wording)
-    out += leak_faults(hub, fa, case, name, thrown, port, source)
+    out += leak_faults(hub, fa, case, name, thrown, port, source, expected=expected)
 
 
 def _moved_in(value: Json, part: str) -> Json:
@@ -4849,7 +4927,9 @@ def _text_written(
         }
         alike = moved != text and len(read_words) == 1 and None not in read_words
         again = (lambda: written(moved)) if alike else (lambda: None)
-        out += leak_faults(hub, fa, case, name, outcome.raised, port, source, again)
+        out += leak_faults(
+            hub, fa, case, name, outcome.raised, port, source, again, expected=expected
+        )
     return out
 
 
