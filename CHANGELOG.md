@@ -41,10 +41,10 @@ What it gains:
   answering a `str`, with `is_writable`, `is_writable_value` and `is_writable_str`,
   true exactly where the write would write.
 - A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
-  `memoryview` of bytes, read in place, its index counting octets. The suite's 522 cases of `octets`
-  are now run. Octets of a subclass of `bytes` or `bytearray` are read through the buffer of the
-  built-in type, and a `str` of a subclass, as a text or a token, through `str`'s own methods: no
-  method of the subclass is called, but a `__release_buffer__` from Python 3.12.
+  `memoryview` of bytes, read in place, its index counting octets. Octets of a subclass of `bytes`
+  or `bytearray` are read through the buffer of the built-in type, and a `str` of a subclass, as a
+  text or a token, through `str`'s own methods: no method of the subclass is called, but a
+  `__release_buffer__` from Python 3.12.
 - `JsonPointerFormat.ReadRefusal` and `JsonPointerFormat.WriteRefusal`, the methods a refusal of
   the caller's has, which answer the exception a refused read or write raises, and never a value.
   Each is handed why and the format that refused. A read's `syntax` and `length` are handed the
@@ -68,8 +68,7 @@ What it gains:
 `JsonPointer`'s other members, the questions of a token, `JsonPointerParserError`,
 `JsonPointerSyntaxError` and its `Reason`, and `JsonPointerConstraintError`'s `constraint`,
 `bound` and message and its `Constraint` are unchanged, and so is every answer of a read of a
-`str`. The README's example of a refusal for `max_length` read a text within it, and raised
-nothing: it now reads one beyond it.
+`str`.
 
 ## 1.0.0 - 2026-12-17
 
