@@ -20,6 +20,14 @@ What a caller of 1.0.0 loses:
   `ValueError`; it unpacks four, or reads `error.constraint`, `error.bound` and `error.count`. One
   is still made with three arguments, its `count` then `None`.
 
+What it must change:
+
+- Each removed call becomes a call on a format, and the README's table gives the one for each.
+- A write is held to the format's `max_length` and `min_length`, as a read is, so `STANDARD` refuses
+  to write a pointer of more than 1,024 code points. `str(pointer)` and `pointer.fragment()` are
+  not held, and write what they wrote.
+- A read of octets, a `TypeError` in 1.0.0, is read.
+
 What it gains:
 
 - `JsonPointerFormat`: one immutable object that reads a pointer and writes it, made by its
@@ -56,14 +64,6 @@ What it gains:
   the text a write would have written, beside the `bound`. It is typed `int | None`, `None` being
   for a constraint that is no length, which no `Constraint` of this library is. It is the fourth of
   `args`, the break above.
-
-What it must change:
-
-- Each removed call becomes a call on a format, and the README's table gives the one for each.
-- A write is held to the format's `max_length` and `min_length`, as a read is, so `STANDARD` refuses
-  to write a pointer of more than 1,024 code points. `str(pointer)` and `pointer.fragment()` are
-  not held, and write what they wrote.
-- A read of octets, a `TypeError` in 1.0.0, is read.
 
 `JsonPointer`'s other members, the questions of a token, `JsonPointerParserError`,
 `JsonPointerSyntaxError` and its `Reason`, and `JsonPointerConstraintError`'s `constraint`,
